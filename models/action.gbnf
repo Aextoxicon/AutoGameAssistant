@@ -1,0 +1,15 @@
+# 编译期薄提名约束：schema_version固定1，steps限3~6步
+# 只放行命名/锚点文本/置信度/理由，无坐标无环无判定字段
+# ws限单字符、string禁换行：防止模型退化时狂吐空白直到token耗尽
+ws ::= [ \t\n]?
+string ::= "\"" [^"\\\n\r]* "\""
+integer ::= [0-9]+
+confidence ::= "\"Low\"" | "\"High\""
+schema ::= "\"schema_version\":" ws "1"
+game ::= "\"game_id\":" ws string
+goal ::= "\"goal\":" ws string
+step ::= "{" ws "\"order\":" ws integer ws "," ws "\"name\":" ws string ws "," ws "\"anchor_text\":" ws string ws "," ws "\"confidence\":" ws confidence ws "," ws "\"why\":" ws string ws "}"
+step3 ::= step (ws "," ws step) (ws "," ws step)
+stepset ::= step3 (ws "," ws step)? (ws "," ws step)? (ws "," ws step)?
+steps ::= "\"steps\":" ws "[" ws stepset ws "]"
+root ::= "{" ws schema ws "," ws game ws "," ws goal ws "," ws steps ws "}"

@@ -1,0 +1,170 @@
+{
+  "meta": {
+    "schema_version": 1,
+    "game_id": "urn:autogame:game:steam:1234560",
+    "game_name": "示例动作游戏",
+    "genre": "ActionRpg",
+    "namespace": ["urn:autogame:generic", "urn:autogame:game:steam:1234560"],
+    "backend": "KeyboardMouse",
+    "uses_default_keymap": true
+  },
+  "provenance": {
+    "guide_snapshots": [],
+    "fixtures": [
+      {
+        "id": "red_flash_sample",
+        "sha256": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "roi_ref": "c7"
+      }
+    ],
+    "gap_report_refs": [],
+    "golden_refs": ["golden/navigate_001.jsonl"],
+    "review_gate": "pending"
+  },
+  "semantic_table": [
+    {
+      "id": "enemy_hp_bar",
+      "label": "敌方血条",
+      "kind": "Bar",
+      "when": { "op": "Sentinel", "source": "top_strip", "negate": false },
+      "state": "Success",
+      "status": "Verified",
+      "origin": "Human",
+      "pass_count": 12,
+      "fail_count": 1
+    },
+    {
+      "id": "red_flash",
+      "label": "红光预警",
+      "kind": "Flash",
+      "when": { "op": "Sentinel", "source": "red_alert", "negate": false },
+      "state": "Warn",
+      "status": "Hypothesis",
+      "origin": "VlmGap",
+      "pass_count": 0,
+      "fail_count": 0
+    }
+  ],
+  "coordinate_table": {
+    "rois": [
+      { "id": "c3", "pct": [0.3, 0.02, 0.4, 0.06] },
+      { "id": "c7", "pct": [0.42, 0.4, 0.16, 0.2] }
+    ],
+    "sentinels": [
+      {
+        "id": "top_strip",
+        "roi_ref": "c3",
+        "hsv_min": [0.0, 0.6, 0.6],
+        "hsv_max": [0.03, 1.0, 1.0]
+      },
+      {
+        "id": "red_alert",
+        "roi_ref": "c7",
+        "hsv_min": [0.0, 0.7, 0.7],
+        "hsv_max": [0.03, 1.0, 1.0]
+      }
+    ],
+    "ocr": { "lang": "zh-Hans", "roi_only": true },
+    "key_map": {
+      "move_vec": "WASD",
+      "look": "MouseMove",
+      "confirm": "E",
+      "cancel": "Esc",
+      "dodge": "Space",
+      "attack": "J",
+      "skill": "K"
+    },
+    "move_vec": { "quantize": "8way", "pwm_ms": 16 },
+    "embedding_refs": []
+  },
+  "action": {
+    "verbs": [
+      { "id": "move_vec", "cooldown_ms": 0 },
+      { "id": "look" },
+      { "id": "confirm" },
+      { "id": "cancel" },
+      { "id": "dodge" },
+      { "id": "attack", "burst": 2, "cooldown_ms": 300, "cooldown_jitter_ms": 300 },
+      { "id": "skill", "cooldown_ms": 600, "cooldown_jitter_ms": 400 }
+    ],
+    "key_interval_ms": 50,
+    "cooldown_ms": 400,
+    "cooldown_jitter_ms": 400,
+    "atomic": {
+      "max_ms": 80,
+      "assert_before": [{ "op": "SignalPresent", "source": "focus", "negate": false }],
+      "assert_after": [{ "op": "SignalPresent", "source": "capture_ok", "negate": false }]
+    },
+    "on_assert_fail": { "immediate": "fallback_defensive", "flag": "review_needed" },
+    "on_warn": "suspend"
+  },
+  "loop": [
+    {
+      "id": "navigate",
+      "until": { "op": "DistanceLte", "source": "distance", "value": 3, "window_ticks": 3, "negate": false },
+      "guards": [
+        { "op": "SignalAbsent", "source": "enemy_hp_bar", "negate": false },
+        { "op": "SignalAbsent", "source": "modal_text", "negate": false }
+      ],
+      "progress": { "expect": "DistanceMonotonicDown", "window_ticks": 3, "tol": 2 },
+      "branches": [
+        {
+          "when": "DistanceLte",
+          "guard": { "op": "DistanceLte", "source": "distance", "value": 3, "negate": false },
+          "next": "exit"
+        },
+        { "when": "else", "do": "move_vec", "next": "same_loop" }
+      ],
+      "on_table_miss": "suspend",
+      "max_ticks": 600,
+      "status": "Verified"
+    },
+    {
+      "id": "combat_react",
+      "until": { "op": "DisappearsWithinTicks", "source": "enemy_hp_bar", "window_ticks": 30, "negate": false },
+      "guards": [],
+      "progress": null,
+      "branches": [{ "when": "else", "next": "exit" }],
+      "on_table_miss": "suspend",
+      "max_ticks": 120,
+      "status": "Hypothesis"
+    }
+  ],
+  "failure_policy": {
+    "error_codes": ["capture_lost", "input_no_ack", "not_foreground", "ocr_unavailable"],
+    "triage_rules": [
+      { "class": "A", "signal": "text_replay_reproducible", "action": "fix_ir" },
+      { "class": "B", "signal": "ocr_coverage_drop", "action": "async_gap_review" }
+    ],
+    "escalation": {
+      "dedup_by": "gap_fingerprint",
+      "max_per_episode": 3,
+      "circuit_break_fail_rate": 0.3
+    },
+    "fallback_defensive": "withdraw"
+  },
+  "experience": [
+    {
+      "id": "anchor_enemy_hp_bar",
+      "kind": "anchor",
+      "status": "Verified",
+      "origin": "Human",
+      "pass_count": 5,
+      "fail_count": 0,
+      "content_hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "parent_hash": "",
+      "evidence_refs": ["golden/navigate_001.jsonl"]
+    },
+    {
+      "id": "combo_dodge_counter_01",
+      "kind": "combo",
+      "status": "Hypothesis",
+      "origin": "ModelGenerated",
+      "pass_count": 0,
+      "fail_count": 0,
+      "content_hash": "",
+      "parent_hash": "",
+      "evidence_refs": []
+    }
+  ]
+}

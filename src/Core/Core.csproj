@@ -1,0 +1,36 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>AutoGameAssistant.Core</RootNamespace>
+    <AssemblyName>aga</AssemblyName>
+    <PublishAot>true</PublishAot>
+    <IsAotCompatible>true</IsAotCompatible>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Contracts\Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>ConfigSmoke</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+  <!-- 编译出wgc_capture.dll后自动随aga一起发布 -->
+  <Target Name="CopyWgcDll" AfterTargets="Build;Publish"
+          Condition="Exists('$(MSBuildThisFileDirectory)..\..\native\wgc_capture\x64\Release\wgc_capture.dll')">
+    <Copy SourceFiles="..\..\native\wgc_capture\x64\Release\wgc_capture.dll"
+          DestinationFolder="$(OutDir)" />
+    <Copy SourceFiles="..\..\native\wgc_capture\x64\Release\wgc_capture.dll"
+          DestinationFolder="$(PublishDir)" Condition="Exists('$(PublishDir)')" />
+  </Target>
+
+</Project>

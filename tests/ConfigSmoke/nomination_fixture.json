@@ -1,0 +1,50 @@
+{
+  "schema_version": 
+    1,
+    "game_id": "ASPD_1_1",
+    "goal": "enter career menu",
+    "steps": [
+      {
+        "order": 1,
+        "name": "select game",
+        "anchor_text": "Select the game",
+        "confidence":  "High",
+        "why": "Select the game to start the game"
+      },
+      {
+        "order": 2,
+        "name": "select game mode",
+        "anchor_text": "Select the game mode",
+        "confidence": "High",
+        "why": "Select the game mode to play the game"
+      },
+      {
+        "order": 3,
+        "name": "select game mode",
+        "anchor_text": "Select the game mode",
+        "confidence": "High",
+        "why": "Select the game mode to play the game"
+      },
+      {
+        "order": 4,
+        "name": "select game mode",
+        "anchor_text": "Select the game mode",
+        "confidence": "High",
+        "why": "Select the game mode to play the game"
+      },
+      {
+        "order": 5,
+        "name": "select game mode",
+        "anchor_text": "Select the game mode",
+        "confidence": "High",
+        "why": "Select the game mode to play the game"
+      },
+      {
+        "order": 6,
+        "name": "select game mode",
+        "anchor_text": "Select the game mode",
+        "confidence": "High",
+        "why": "Select the game mode to play the game"
+      }
+    ]
+  }
