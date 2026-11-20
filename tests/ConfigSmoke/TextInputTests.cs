@@ -2,7 +2,7 @@ using AutoGameAssistant.Core;
 
 namespace AutoGameAssistant.Tests;
 
-// 长文本输入旁路：@文件读取与单行化
+//@文件读取与单行化
 public class TextInputTests
 {
     [Fact]

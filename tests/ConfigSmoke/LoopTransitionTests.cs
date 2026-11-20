@@ -7,7 +7,7 @@ using Handlers = AutoGameAssistant.Core.Handlers;
 
 namespace AutoGameAssistant.Tests;
 
-// 环路控制与断言时序：until出口、拍数上限、按环id决策、跳转、过渡拍、跳转后回放
+//until出口、拍数上限、按环id决策、跳转、过渡拍、跳转后回放
 public class LoopTransitionTests
 {
     [Fact]

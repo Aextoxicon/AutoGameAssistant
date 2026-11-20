@@ -1,6 +1,6 @@
 // DispatcherQueueController::CreateOnDedicatedThread自带泵线程
 // 像素格式B8G8R8A8UIntNormalized
-// 标准模式：订阅FrameArrived在专用线程把帧拷入共享缓冲，主线程wgc_read_bgra取最新一帧
+//订阅FrameArrived在专用线程把帧拷入共享缓冲，主线程wgc_read_bgra取最新一帧
 // wgc_ocr走Windows.Media.Ocr，与捕获解耦，任意线程可同步调用
 
 #include <windows.h>
@@ -463,7 +463,7 @@ static int ocr_compact(
     catch (...) { dbg("[wgc] ocr failed unknown"); return 0; }
 }
 
-// 归一化ROI：rw/rh<=0表示整帧，越界返回false
+//rw/rh<=0表示整帧，越界返回false
 static bool normalize_roi(int w, int h, int& rx, int& ry, int& rw, int& rh)
 {
     if (rw <= 0 || rh <= 0) { rx = 0; ry = 0; rw = w; rh = h; }

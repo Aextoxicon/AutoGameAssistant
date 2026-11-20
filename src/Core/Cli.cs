@@ -69,7 +69,7 @@ public sealed record CliOptions(
     public string? NominateWindow { get; init; }
 }
 
-// flag名唯一真相源：Parse分派与交互菜单共用，改名只改这里
+//Parse分派与交互菜单共用，改名只改这里
 public static class CliFlags
 {
     public const string Config = "--config";

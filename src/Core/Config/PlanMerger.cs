@@ -3,7 +3,7 @@ using AutoGameAssistant.Core.Exec.Ocr;
 
 namespace AutoGameAssistant.Core.Config;
 
-// 把提名plan保守并入已有配置：已有内容全保留，新项避让重名id，锚点文字相同的复用已有元素
+//已有内容全保留，新项避让重名id，锚点文字相同的复用已有元素
 public static class PlanMerger
 {
     public static CompilePlan Merge(CompilePlan plan, GameConfig baseConfig)

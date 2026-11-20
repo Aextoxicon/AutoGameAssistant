@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace AutoGameAssistant.Contracts;
 
-// 一帧trace记录：Tri=观测态Assert=断言结果MachineState=机器运行态三者类型都是State但含义不同
+//Tri=观测态Assert=断言结果MachineState=机器运行态三者类型都是State但含义不同
 // Reason预留给分型原因，recalibration闭环靠它还原“这次为什么”
 public sealed class TraceEvent
 {

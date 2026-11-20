@@ -2,7 +2,7 @@ using AutoGameAssistant.Contracts;
 
 namespace AutoGameAssistant.Tests;
 
-// 配置缺键时的默认值依赖属性的set访问器：源生成把init属性当构造参数，缺失会填default
+//源生成把init属性当构造参数，缺失会填default
 public class ConfigDefaultsTests
 {
     private const string Minimal = """

@@ -101,7 +101,7 @@ public interface IModelRuntime : IDisposable
     void Kill();
 }
 
-// 编排外部模型进程的生命周期：起进程→轮询health直到就绪/超时→派活→杀进程
+//起进程→轮询health直到就绪/超时→派活→杀进程
 // 模型(llama-server)绝不链入AOT二进制，始终作为兄弟进程跑，用完kill
 public sealed class LocalModelServer : IModelServer
 {
@@ -205,7 +205,7 @@ public sealed class LocalModelServer : IModelServer
     }
 }
 
-// 真实运行期seam：拉起llama-server进程+本地HTTP通信，骨架已就绪待接真权重
+//拉起llama-server进程+本地HTTP通信，骨架已就绪待接真权重
 public sealed class RealModelRuntime : IModelRuntime
 {
     private readonly Process _process;
@@ -294,7 +294,7 @@ public sealed class RealModelRuntime : IModelRuntime
     }
 }
 
-// 无模型开发/测试用：永远健康、返回canned应答，让生命周期逻辑不依赖真权重
+//永远健康、返回canned应答，让生命周期逻辑不依赖真权重
 public sealed class StubModelRuntime : IModelRuntime
 {
     private bool _alive = true;

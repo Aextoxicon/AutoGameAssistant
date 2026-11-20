@@ -3,7 +3,7 @@ using AutoGameAssistant.Core.Config;
 
 namespace AutoGameAssistant.Tests;
 
-// 提名plan并入已有配置：复用锚点、避让重名、保留已有内容
+//复用锚点、避让重名、保留已有内容
 public class PlanMergerTests
 {
     private static GameConfig Base()

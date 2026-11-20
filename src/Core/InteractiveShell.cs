@@ -37,7 +37,7 @@ public sealed record CommandDef(
 // 一次已执行的命令，留作导出脚本的输入
 public sealed record SessionCommand(CommandDef Command, IReadOnlyList<string?> Answers);
 
-// 导出计划：ASCII行 + 需要落盘的sidecar文件
+//ASCII行 + 需要落盘的sidecar文件
 public sealed record SidecarFile(string Path, string Text);
 
 public sealed record ExportPlan(IReadOnlyList<string> Lines, IReadOnlyList<SidecarFile> Files);
@@ -240,7 +240,7 @@ public static class ArgAssembler
     }
 }
 
-// 候选文件清单：按ChoiceKind从config目录或工作目录列出可选项
+//按ChoiceKind从config目录或工作目录列出可选项
 public static class CandidateSource
 {
     public static IReadOnlyList<string> List(ChoiceKind kind, string configStart, string workDir)
@@ -302,7 +302,7 @@ public static class CandidateSource
     }
 }
 
-// 问答的交互前端：收集参数→打印等价命令→交给Bootstrap执行
+//收集参数→打印等价命令→交给Bootstrap执行
 public static class InteractiveShell
 {
     public static int Run()

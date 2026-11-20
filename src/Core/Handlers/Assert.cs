@@ -4,7 +4,7 @@ using AutoGameAssistant.Core.Runtime;
 
 namespace AutoGameAssistant.Core.Handlers;
 
-// 动作后断言：吃分支自己的expect，没写则由调用方回落全局assert_after
+//吃分支自己的expect，没写则由调用方回落全局assert_after
 // 谓词空等于这个动作没有验收标准，直接Fail硬停
 // 谓词引用的信号不在本帧观测域里也是配置错，同样硬停
 public static class Assert

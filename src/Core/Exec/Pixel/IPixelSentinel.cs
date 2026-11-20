@@ -20,13 +20,13 @@ public readonly record struct HsvRange(
             : default;
 }
 
-// 扫描规格：信号ID+帧内矩形+区间，帧恒定整帧所以裁剪由调用方给定
+//信号ID+帧内矩形+区间，帧恒定整帧所以裁剪由调用方给定
 public readonly record struct PixelSpec(string SignalId, PixelRect Roi, HsvRange Range);
 
-// 像素哨兵命中：信号ID+命中像素数+占ROI总像素的比
+//信号ID+命中像素数+占ROI总像素的比
 public readonly record struct PixelHit(string SignalId, int Matches, double Ratio);
 
-// 像素哨兵契约锚点：零模型权重，运行期每tick常看（见DependencyCatalog.pixel_sentinel）
+//零模型权重，运行期每tick常看（见DependencyCatalog.pixel_sentinel）
 public interface IPixelSentinel
 {
     string Id { get; }
@@ -34,7 +34,7 @@ public interface IPixelSentinel
     PixelHit Detect(RoiFrame frame, PixelSpec spec);
 }
 
-// 测试桩：永远零命中，Available=false
+//永远零命中，Available=false
 public sealed class StubPixelSentinel : IPixelSentinel
 {
     public string Id => "pixel_sentinel";

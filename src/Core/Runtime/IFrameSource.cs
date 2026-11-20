@@ -5,7 +5,7 @@ using AutoGameAssistant.Core.Model;
 
 namespace AutoGameAssistant.Core.Runtime;
 
-// 取帧源接口：每tick返回一拍观测
+//每tick返回一拍观测
 public interface IFrameSource
 {
     IReadOnlyList<Observation> Next(long tick);
@@ -17,7 +17,7 @@ public interface IFrameSource
     RoiFrame? LastImage => null;
 }
 
-// 测试桩：合成递减distance，让最小闭环无需真实捕获即可跑
+//合成递减distance，让最小闭环无需真实捕获即可跑
 public sealed class FakeFrameSource : IFrameSource
 {
     public IReadOnlyList<Observation> Next(long tick)

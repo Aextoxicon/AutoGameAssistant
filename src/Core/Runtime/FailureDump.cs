@@ -4,7 +4,7 @@ using AutoGameAssistant.Core.Model;
 
 namespace AutoGameAssistant.Core.Runtime;
 
-// 停机时落一份可离线复现的材料：失败那一帧的截图+一行结论日志
+//失败那一帧的截图+一行结论日志
 // 只写目录，不改运行期行为，没停机就什么都不写
 public static class FailureDump
 {
