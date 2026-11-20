@@ -368,4 +368,31 @@ public class IrCompilerTests : IDisposable
         Assert.Equal("logo", Assert.Single(plan.AddElements!).Id);
         Assert.Equal("start", Assert.Single(plan.AddLoops!).Id);
     }
+
+    // 网页模型写成"until":""且loops留空时，仍应编出可用IR
+    [Fact]
+    public void Compile_PlanWithEmptyUntilAndNoLoops_Succeeds()
+    {
+        GameConfig source = Source();
+        IrSelection parsed = IrCompiler.ParsePlan("""
+            {
+              "add_loops": [{"id":"plain","until":"","branches":[{"when":"else","next":"same_loop"}]}]
+            }
+            """);
+        IrSelection selection = IrCompiler.EnsureLoopOrder(parsed, out bool derived);
+        Assert.True(derived);
+
+        selection = selection with
+        {
+            KeepElements = [.. source.SemanticTable.Select(x => x.Id)],
+            KeepSentinels = [.. source.CoordinateTable.Sentinels.Select(x => x.Id)],
+            KeepRois = [.. source.CoordinateTable.Rois.Select(x => x.Id)]
+        };
+
+        string output = Path.Combine(_root, "config", "plain.ir.json");
+        CompileResult result = IrCompiler.Compile(source, selection, output, force: true);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Null(Assert.Single(result.Config!.Loop).Until);
+    }
 }

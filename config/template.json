@@ -1,15 +1,20 @@
 {
   "_schema_notes": {
-    "_readme": "本段仅供人读，加载时整段被忽略，不参与content_hash。模板只装不变量与词汇，具体元素、ROI、哨兵、loop由编译期按实际画面生成，模板里不预置任何游戏实例",
+    "_readme": "<替换成任务目标>。模板只装不变量与词汇，具体元素、ROI、哨兵、loop由编译期按实际画面生成，模板里不预置任何游戏实例",
+    "_authoring_prompt": "你是 AutoGameAssistant 的配置编译助手。输入分三部分：现有配置JSON、当前屏幕OCR行(text与pct)、我的目标。\n只输出一个 CompilePlan JSON，不要解释。\n字段：\n- keep_elements/keep_sentinels/keep_rois：要保留的现有id数组\n- loops：最终执行的loop id顺序数组，必须列全（含add_loops里的新id），留空等于没有流程\n- add_rois：[{id,pct:[x,y,w,h]}]\n- add_elements：[{id,label,kind:\"Text\",when:{op:\"OcrContains\",source:<roi id>,text:<OCR原文>,negate:false},state:\"Success\",status:\"Hypothesis\",origin:\"ModelGenerated\",pass_count:0,fail_count:0}]\n- add_loops：[{id,until:{op:\"SignalPresent\",source:<元素id>,text:\"\",negate:false},guards:[],branches:[{when:<元素id>|\"else\",guard:{op:\"SignalPresent\",source:<元素id>,text:\"\",negate:false},do:\"confirm\",click_target:<元素id>,expect:[],next:<loop id>|\"same_loop\"|\"exit\"}],on_table_miss:\"suspend\",max_ticks:600,enter_settle_ticks:1,status:\"Hypothesis\"}]\n规则：\n1. until/guard/expect 里的每一项都必须是断言对象{op,source,text,negate}，不能写成裸id字符串\n2. until是整个流程的退出条件，成立即结束；跳到下一环用branch的next，流程本身要循环就不要写until\n3. else分支不写click_target、do留空，命中else说明元素都没出现，点它没有意义\n4. when.text必须原样复制OCR行文字，不得改写或翻译；pct只能用给定数值，不要自己算坐标\n5. id用小写字母数字下划线且不得与现有id重复\n6. keep_*与loops必须列全所有要保留的现有项，plan是权威，没列出来的会被删除",
     "rois[].pct": "x,y,w,h四个0~1的小数，表示相对帧宽高占比，0.3即左边距占帧宽30%，换分辨率不用改配置",
     "sentinels[].hsv_min/max": "H,S,V均为0~1归一化值，不是0~255",
+    "coordinate_table.ocr.engine": "simd使用纯C# SimdPaddleOCR，默认simd；winocr保留系统Windows.Media.Ocr兼容模式",
     "semantic_table[].id": "命名规则 <role>(_<qualifier>)*：role必须等于该元素kind的小写形式(bar/flash/icon/text/minimap/modal/button/badge/panel/list_item/readout)，qualifier取位置或层级词primary/confirm/cancel/back/top/bottom/left/right/main，颜色与具体行为不进id",
     "semantic_table[].when": "必须是可执行识别规则：ocr文本用{op:OcrContains, source:<roi id>, text:<子串>}，颜色用{op:Sentinel, source:<哨兵 id>}，source指向自身等于声明了一个识别不出来的元素，校验会拒绝",
     "loop[].branches[].next": "填其他loop的id表示串到下一环，填same_loop/exit/suspend走内置目标，每环必须有一个when为else的兜底分支",
-    "loop[].branches[].do": "填已声明的verb id，表示命中本分支时按这个动作，留空则按move_vec。分支按声明顺序取第一条guard成立的，else兜底，guard可用的op目前只有SignalPresent/SignalAbsent/DistanceLte/EnemyHpDeltaLt，其余op（含OcrContains/Sentinel与跨tick类）一律判不成立",
+    "loop[].branches[].do": "填已声明的verb id，表示命中本分支时按这个动作，留空则按move_vec。分支按声明顺序取第一条guard成立的，else兜底，guard可判的op是SignalPresent/SignalAbsent/DistanceLte/EnemyHpDeltaLt/OcrContains/Sentinel/HsvRange（判Warn等于不成立），跨tick类恒Warn",
     "action.key_interval_ms/cooldown_ms": "key_interval_ms是任意两击的物理最小间隔，cooldown_ms是同一动作两次触发的最小间隔下界，实际取值再加[0,cooldown_jitter_ms]的随机量，两个都写0即关闭节流",
     "action.verbs[]": "每个动作可单独写burst(一次按几下，1~5)、key_interval_ms(只能比action层更严)、cooldown_ms与cooldown_jitter_ms(两个任一写了就整体覆盖action层，只写cooldown_ms:0即该动作不受冷却限制)，这些节奏值没有通用答案，编制期按该动作在游戏里的实际需求定，拿不准就问人，不要照抄别的游戏",
-    "action.actions[]": "游戏专属具名动作，把verb+click_target打包成一个id供loop按id调用，verb与click_target都必须已声明，click_target留空表示只发键不带点击，expect仍写在分支里不进本表"
+    "action.actions[]": "游戏专属具名动作，把verb+click_target打包成一个id供loop按id调用，verb与click_target都必须已声明，click_target留空表示只发键不带点击，expect仍写在分支里不进本表",
+    "nomination.steps[].verb": "aga_compile的语义plan字段，填action.verbs里已声明的verb id，缺省confirm。每步的锚点出现即点击，点击后按本verb出招。verb名写错会在编译期报分支动作未声明",
+    "nomination.steps[].loop": "aga_compile的语义plan字段，环id。相同值的连续步骤归为一环，留空表示与前后同环。末环的末锚点作终点证据，中间环的末锚点触发跳下一环。id用小写字母数字下划线，源配置已有的loop id不能复用",
+    "pages[].anchors": "页面签名：text抄页面专属OCR原文，source为空表示全屏，否则填roi id；required全部命中才算候选，optional命中数用于候选排序。每页至少一个required，底部常驻导航不要当主锚点"
   },
   "meta": {
     "schema_version": 1,
@@ -28,10 +33,11 @@
     "review_gate": "pending"
   },
   "semantic_table": [],
+  "pages": [],
   "coordinate_table": {
     "rois": [],
     "sentinels": [],
-    "ocr": { "lang": "zh-Hans", "roi_only": true },
+    "ocr": { "lang": "zh-Hans", "roi_only": true, "engine": "simd" },
     "key_map": {
       "move_vec": "WASD",
       "look": "MouseMove",
@@ -39,7 +45,9 @@
       "cancel": "Esc",
       "dodge": "Space",
       "attack": "J",
-      "skill": "K"
+      "skill": "K",
+      "zoom_in": "WheelUp",
+      "zoom_out": "WheelDown"
     },
     "move_vec": { "quantize": "8way", "pwm_ms": 16 },
     "embedding_refs": []
@@ -52,7 +60,9 @@
       { "id": "cancel" },
       { "id": "dodge" },
       { "id": "attack" },
-      { "id": "skill" }
+      { "id": "skill" },
+      { "id": "zoom_in" },
+      { "id": "zoom_out" }
     ],
     "actions": [],
     "key_interval_ms": 50,

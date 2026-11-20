@@ -45,6 +45,26 @@ public class ObservationCompilerTests
 
     private static ObservationCompiler Compiler() => new(Config(), FrameWidth, FrameHeight);
 
+    // source为空表示不限区域
+    private static GameConfig WholeScreenConfig() => new()
+    {
+        CoordinateTable = new CoordinateTable
+        {
+            Rois = [new RoiDef { Id = "c3", Pct = [0.3, 0.02, 0.4, 0.06] }]
+        },
+        SemanticTable =
+        [
+            new SemanticElement
+            {
+                Id = "career_button", Kind = SemanticKind.Button,
+                When = new Predicate { Op = PredicateOp.OcrContains, Source = "", Text = "生涯模式" }
+            }
+        ]
+    };
+
+    private static ObservationCompiler WholeScreenCompiler() =>
+        new(WholeScreenConfig(), FrameWidth, FrameHeight);
+
     private static OcrLine Line(string text, double x, double y) =>
         new("", text, 1.0, new OcrBox(text, x, y, 120, 30));
 
@@ -264,5 +284,46 @@ public class ObservationCompilerTests
         ObservationFrame frame = Compiler().Compile(Evidence([Line("继 续", 600, 25)]));
 
         Assert.Single(Visible(frame));
+    }
+
+    [Fact]
+    public void WholeScreenAnchor_FindsTextOutsideAnyRoi()
+    {
+        // c3是横向30%~70%，纵向2%~8%的区域，这行落在它外面
+        ObservationFrame frame = WholeScreenCompiler().Compile(Evidence([Line("生 涯 模 式", 100, 900)]));
+
+        ObservedElement button = Assert.Single(Visible(frame), x => x.Id == "career_button");
+        Assert.Equal(State.Success, button.State);
+        Assert.Equal("生涯模式", button.Text);
+    }
+
+    [Fact]
+    public void WholeScreenAnchor_FindsTextInsideRoiToo()
+    {
+        ObservationFrame frame = WholeScreenCompiler().Compile(Evidence([Line("生 涯 模 式", 600, 25)]));
+
+        ObservedElement button = Assert.Single(Visible(frame), x => x.Id == "career_button");
+        Assert.Equal(State.Success, button.State);
+        Assert.Equal("c3", button.RoiId);
+    }
+
+    [Fact]
+    public void WholeScreenAnchor_TextMissing_IsMarkedAbsent()
+    {
+        ObservationFrame frame = WholeScreenCompiler().Compile(Evidence([Line("取 消", 100, 900)]));
+
+        ObservedElement button = Assert.Single(frame.Elements, x => x.Id == "career_button");
+        Assert.Equal(State.Absent, button.State);
+    }
+
+    [Fact]
+    public void WholeScreenAnchor_LocationDoesNotChangeDigest()
+    {
+        // 同一文本挪到别的位置，识别结果不该变——这正是运行时定位要的
+        ObservationFrame first = WholeScreenCompiler().Compile(Evidence([Line("生 涯 模 式", 100, 900)]));
+        ObservationFrame second = WholeScreenCompiler().Compile(Evidence([Line("生 涯 模 式", 1400, 300)]));
+
+        Assert.Equal(first.Elements[0].State, second.Elements[0].State);
+        Assert.Equal("career_button", second.Elements[0].Id);
     }
 }

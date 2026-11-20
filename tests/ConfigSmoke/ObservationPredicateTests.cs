@@ -91,6 +91,35 @@ public class ObservationPredicateTests
             [new Observation("primary_button", "进行生涯模式", State.Success, "c3")]));
 
     [Fact]
+    public void OcrContains_EmptySource_MatchesAnyRoi() =>
+        Assert.Equal(State.Success, EvalText(
+            PredicateOp.OcrContains, "", "进行生涯模式",
+            [new Observation("primary_button", "进行生涯模式", State.Success, "c7")]));
+
+    [Fact]
+    public void OcrContains_EmptySource_MatchesRoiOutsideDeclaration() =>
+        Assert.Equal(State.Success, EvalText(
+            PredicateOp.OcrContains, "", "设置",
+            [new Observation("t_1", "设置", State.Success, "")]));
+
+    [Fact]
+    public void OcrContains_EmptySource_NoMatch_IsFail() =>
+        Assert.Equal(State.Fail, EvalText(
+            PredicateOp.OcrContains, "", "进行生涯模式",
+            [new Observation("primary_button", "设置", State.Success, "c3")]));
+
+    [Fact]
+    public void OcrContains_EmptySource_NothingObserved_IsWarn() =>
+        Assert.Equal(State.Warn, EvalText(
+            PredicateOp.OcrContains, "", "进行生涯模式", []));
+
+    [Fact]
+    public void OcrContains_EmptySource_FoldsCjkSpaces() =>
+        Assert.Equal(State.Success, EvalText(
+            PredicateOp.OcrContains, "", "进行生涯模式",
+            [new Observation("primary_button", "进行 生涯 模式", State.Success, "c3")]));
+
+    [Fact]
     public void Sentinel_Hit_IsSuccess() =>
         Assert.Equal(State.Success, Eval(
             PredicateOp.Sentinel, "red_alert",

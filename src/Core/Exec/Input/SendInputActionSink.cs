@@ -28,6 +28,28 @@ public static class KeyNames
         ["F12"] = 0x7B
     };
 
+    // 滚轮一格的标准位移，SendInput的mouseData以此为单位
+    public const int WheelDelta = 120;
+
+    // 滚轮不是虚拟键码，单独解析成带符号的一格位移
+    public static bool TryParseWheel(string key, out int delta)
+    {
+        delta = 0;
+        if (string.IsNullOrWhiteSpace(key)) { return false; }
+        string trimmed = key.Trim();
+        if (trimmed.Equals("WheelUp", StringComparison.OrdinalIgnoreCase))
+        {
+            delta = WheelDelta;
+            return true;
+        }
+        if (trimmed.Equals("WheelDown", StringComparison.OrdinalIgnoreCase))
+        {
+            delta = -WheelDelta;
+            return true;
+        }
+        return false;
+    }
+
     public static bool TryParse(string key, out int vk)
     {
         vk = 0;
@@ -52,6 +74,9 @@ public interface IKeyInjector
 
     // 屏幕绝对坐标单击，默认不支持，测试可覆盖
     bool SendClick(int screenX, int screenY) => false;
+
+    // delta为带符号的WHEEL_DELTA整数倍，times为连续滚几格
+    bool SendScroll(int delta, int times) => false;
 }
 
 public interface IFocusProbe
@@ -142,7 +167,24 @@ public sealed class SendInputActionSink : IActionSink
             return true;
         }
 
-        if (!_keyMap.TryGetValue(action.Verb, out string? key) || !KeyNames.TryParse(key, out int vk))
+        if (!_keyMap.TryGetValue(action.Verb, out string? key))
+        {
+            return Refuse(FailureCodes.UnsupportedKey);
+        }
+
+        // 滚轮键不是虚拟键码，走独立注入分支
+        if (KeyNames.TryParseWheel(key, out int delta))
+        {
+            if (!_injector.SendScroll(delta, Math.Max(1, action.Burst)))
+            {
+                return Refuse(FailureCodes.InputNoAck);
+            }
+
+            LastRefusal = "";
+            return true;
+        }
+
+        if (!KeyNames.TryParse(key, out int vk))
         {
             return Refuse(FailureCodes.UnsupportedKey);
         }
@@ -209,6 +251,7 @@ internal sealed class Win32KeyInjector : IKeyInjector
     private const uint MouseEventMove = 0x0001;
     private const uint MouseEventLeftDown = 0x0002;
     private const uint MouseEventLeftUp = 0x0004;
+    private const uint MouseEventWheel = 0x0800;
     private const uint MouseEventAbsolute = 0x8000;
     private const uint MouseEventVirtualDesk = 0x4000;
 
@@ -239,6 +282,26 @@ internal sealed class Win32KeyInjector : IKeyInjector
 
         uint written = SendInput(3, inputs, Marshal.SizeOf<Input>());
         return written == 3;
+    }
+
+    // mouseData按DWORD传出，负值按位转成无符号保留补码，SendInput内部按有符号解释
+    public bool SendScroll(int delta, int times)
+    {
+        for (int i = 0; i < times; i++)
+        {
+            if (i > 0) { Thread.Sleep(30); }
+            var inputs = new Input[1];
+            inputs[0].Type = InputMouse;
+            inputs[0].Union.Mouse = new MouseInput
+            {
+                MouseData = unchecked((uint)delta),
+                Flags = MouseEventWheel
+            };
+
+            if (SendInput(1, inputs, Marshal.SizeOf<Input>()) != 1) { return false; }
+        }
+
+        return true;
     }
 
     private const uint InputMouse = 0;

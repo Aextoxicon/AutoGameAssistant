@@ -102,7 +102,7 @@ public interface IModelRuntime : IDisposable
 }
 
 //起进程→轮询health直到就绪/超时→派活→杀进程
-// 模型(llama-server)绝不链入AOT二进制，始终作为兄弟进程跑，用完kill
+// 模型（llama-server）绝不链入AOT二进制，始终作为兄弟进程跑，用完kill
 public sealed class LocalModelServer : IModelServer
 {
     private readonly Func<ModelServerSpec, IModelRuntime> _factory;
@@ -294,7 +294,7 @@ public sealed class RealModelRuntime : IModelRuntime
     }
 }
 
-//永远健康、返回canned应答，让生命周期逻辑不依赖真权重
+//永远健康，返回canned应答，让生命周期逻辑不依赖真权重
 public sealed class StubModelRuntime : IModelRuntime
 {
     private bool _alive = true;

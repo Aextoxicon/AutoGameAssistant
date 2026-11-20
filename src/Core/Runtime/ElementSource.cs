@@ -6,7 +6,7 @@ using AutoGameAssistant.Core.Model;
 
 namespace AutoGameAssistant.Core.Runtime;
 
-// 元素表到观测向量的唯一入口，决策层只认观测，元素身份靠id、区域归属靠RoiId
+// 元素表到观测向量的唯一入口，决策层只认观测，元素身份靠id，区域归属靠RoiId
 public static class ElementObservations
 {
     // ocr_ok紧跟capture_ok，健康门按这两个位判传感器是不是病了
@@ -20,7 +20,11 @@ public static class ElementObservations
 
         foreach (ObservedElement element in frame.Elements)
         {
-            observations.Add(new Observation(element.Id, element.Text, element.State, element.RoiId));
+            // 读数元素把数值塞进Value，数值类断言才有数可比
+            string value = element.Value is { } readout
+                ? readout.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)
+                : element.Text;
+            observations.Add(new Observation(element.Id, value, element.State, element.RoiId));
         }
 
         return observations;
@@ -105,6 +109,7 @@ public sealed class ElementFrameSource : IFrameSource
     }
 
     // 有ROI就逐块OCR，块越小耗时越低，没有ROI只能整帧
+    // 存在全屏锚点元素（when.source为空）时补一次整帧OCR，只留落在所有ROI之外的行
     public static IReadOnlyList<OcrLine> ReadRois(
         IOcrSource ocr, RoiFrame frame, GameConfig config, string? lang)
     {
@@ -112,10 +117,11 @@ public sealed class ElementFrameSource : IFrameSource
         IReadOnlyList<RoiDef> rois = config.CoordinateTable.Rois;
         if (rois.Count == 0)
         {
-            return ocr.Read(frame, new OcrReadSpec(tag, 0, 0, 0, 0));
+            return OcrNoise.Filter(ocr.Read(frame, new OcrReadSpec(tag, 0, 0, 0, 0)));
         }
 
         List<OcrLine> lines = [];
+        List<PixelRect> rects = [];
         foreach (RoiDef roi in rois)
         {
             if (roi.Pct.Length < 4) { continue; }
@@ -123,13 +129,79 @@ public sealed class ElementFrameSource : IFrameSource
             PixelRect rect = PixelRect.FromPct(roi.Pct, frame.Width, frame.Height);
             if (rect.IsEmpty) { continue; }
 
-            lines.AddRange(ocr.Read(
+            rects.Add(rect);
+            lines.AddRange(OcrNoise.Filter(ocr.Read(
                 frame with { RoiId = roi.Id },
-                new OcrReadSpec(tag, rect.X, rect.Y, rect.W, rect.H)));
+                new OcrReadSpec(tag, rect.X, rect.Y, rect.W, rect.H))));
         }
 
+        if (!HasWholeScreenAnchor(config)) { return lines; }
+
+        lines.AddRange(WholeScreenLines(ocr, frame, tag, lines, rects));
         return lines;
     }
+
+    // 全屏锚点元素的存在与否决定要不要补整帧采集
+    private static bool HasWholeScreenAnchor(GameConfig config)
+    {
+        foreach (SemanticElement element in config.SemanticTable)
+        {
+            if (element.When is null) { continue; }
+            if (element.When.Op == PredicateOp.OcrContains
+                && string.IsNullOrWhiteSpace(element.When.Source))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // 整帧OCR后只保留ROI之外的行，ROI内的行已有逐块采集的结果，重复会让同一文本出两个实例
+    private static IEnumerable<OcrLine> WholeScreenLines(
+        IOcrSource ocr, RoiFrame frame, string? tag,
+        IReadOnlyList<OcrLine> roiLines, IReadOnlyList<PixelRect> rects)
+    {
+        IReadOnlyList<OcrLine> all = OcrNoise.Filter(ocr.Read(frame, new OcrReadSpec(tag, 0, 0, 0, 0)));
+        foreach (OcrLine line in all)
+        {
+            bool inAnyRoi = false;
+            foreach (PixelRect rect in rects)
+            {
+                if (ContainsCenter(rect, line.Box)) { inAnyRoi = true; break; }
+            }
+
+            if (inAnyRoi) { continue; }
+            if (DuplicatesRoiLine(line, roiLines)) { continue; }
+
+            yield return line with { RoiId = "" };
+        }
+    }
+
+    // 同一文本在ROI内外各被切出一次时按重复处理，避免全屏锚点因切分差异多出实例
+    // 左右并排的两个同文本按钮必须都留下
+    private static bool DuplicatesRoiLine(OcrLine line, IReadOnlyList<OcrLine> roiLines)
+    {
+        string text = TextNormalizer.Fold(line.Text);
+        if (text.Length == 0) { return false; }
+
+        foreach (OcrLine other in roiLines)
+        {
+            if (!TextNormalizer.Fold(other.Text).Equals(text, StringComparison.Ordinal)) { continue; }
+
+            double hTolerance = Math.Max(line.Box.Height, other.Box.Height) * 0.5;
+            double wTolerance = Math.Max(line.Box.Width, other.Box.Width) * 0.5;
+            double dy = Math.Abs(line.Box.CenterY - other.Box.CenterY);
+            double dx = Math.Abs(line.Box.CenterX - other.Box.CenterX);
+            if (dy <= hTolerance && dx <= wTolerance) { return true; }
+        }
+
+        return false;
+    }
+
+    // 行框中心落在ROI内即算该ROI的行，边界取左闭右开
+    private static bool ContainsCenter(PixelRect roi, OcrBox box) =>
+        roi.ContainsCenter(box.CenterX, box.CenterY);
 
     // 哨兵按roi_ref换算成像素矩形，帧恒定整帧所以裁剪在这层做
     public static IReadOnlyList<PixelHit> ReadSentinels(

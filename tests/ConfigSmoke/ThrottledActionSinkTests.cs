@@ -270,20 +270,5 @@ public class ThrottledActionSinkTests
         return accepted;
     }
 
-    private static string FindConfig()
-    {
-        DirectoryInfo? dir = new(AppContext.BaseDirectory);
-        while (dir is not null)
-        {
-            string candidate = Path.Combine(dir.FullName, "config", "game.example.json");
-            if (File.Exists(candidate))
-            {
-                return candidate;
-            }
-
-            dir = dir.Parent;
-        }
-
-        throw new FileNotFoundException("找不到config/game.example.json");
-    }
+    private static string FindConfig() => TestPaths.Example;
 }

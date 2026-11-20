@@ -9,6 +9,7 @@ public sealed class GameConfig
     public ConfigMeta Meta { get; set; } = new();
     public Provenance Provenance { get; set; } = new();
     public List<SemanticElement> SemanticTable { get; set; } = [];
+    public List<PageDef> Pages { get; set; } = [];
     public CoordinateTable CoordinateTable { get; set; } = new();
     public ActionIr Action { get; set; } = new();
     public List<LoopDef> Loop { get; set; } = [];
@@ -19,7 +20,7 @@ public sealed class GameConfig
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
 
-    // 运行时承接_known_negative_expects，不序列化、不进content_hash，只让--check跳过已登记位置
+    // 运行时承接_known_negative_expects，不序列化，不进content_hash，只让--check跳过已登记位置
     [JsonIgnore]
     public List<string> NegativeExpectAcknowledged { get; set; } = [];
 }
@@ -60,6 +61,20 @@ public sealed class FixtureRef
     public string RoiRef { get; set; } = "";
 }
 
+// 页面签名用锚点组合识别当前页，required全部命中后optional只用于提高置信度
+public sealed class PageDef
+{
+    public string Id { get; set; } = "";
+    public List<PageAnchor> Anchors { get; set; } = [];
+}
+
+public sealed class PageAnchor
+{
+    public string Text { get; set; } = "";
+    public string Source { get; set; } = "";
+    public bool Required { get; set; }
+}
+
 public sealed class SemanticElement
 {
     public string Id { get; set; } = "";
@@ -75,6 +90,18 @@ public sealed class SemanticElement
     public ConfigOrigin Origin { get; set; } = ConfigOrigin.Human;
     public int PassCount { get; set; }
     public int FailCount { get; set; }
+    // 读数元素把ROI里的数字读成值，空表示这是普通锚点
+    public ReadoutDef? Readout { get; set; }
+}
+
+// 把ROI里读到的数字变成可断言的数，pattern里的捕获组0即读数
+public sealed class ReadoutDef
+{
+    // 默认取第一个数，带小数或千分位
+    public string Pattern { get; set; } = @"[-+]?\d[\d,]*(?:\.\d+)?";
+    public double Scale { get; set; } = 1;
+    // 读数与上次相差超过此值才更新，滤掉OCR抖动
+    public double Tol { get; set; } = 1;
 }
 
 public sealed class CoordinateTable
@@ -107,6 +134,7 @@ public sealed class OcrDef
 {
     public string Lang { get; set; } = "zh-Hans";
     public bool RoiOnly { get; set; } = true;
+    public string Engine { get; set; } = "simd";
 }
 
 public sealed class MoveVecDef
@@ -172,7 +200,8 @@ public sealed class FailActionDef
 public sealed class LoopDef
 {
     public string Id { get; set; } = "";
-    public Predicate Until { get; set; } = new();
+    // 退出整个流程的条件，空表示本环没有终态，靠next串联与max_ticks兜底
+    public Predicate? Until { get; set; }
     public List<Predicate> Guards { get; set; } = [];
     public ProgressDef? Progress { get; set; }
     public List<BranchDef> Branches { get; set; } = [];
@@ -257,7 +286,7 @@ public sealed class ExperienceItem
     public List<string> EvidenceRefs { get; set; } = [];
 }
 
-// Source按Op指向信号、ROI或哨兵，Text是文本判据，Value是数值判据
+// Source按Op指向信号，ROI或哨兵，Text是文本判据，Value是数值判据
 public sealed class Predicate
 {
     [JsonConverter(typeof(JsonStringEnumConverter<PredicateOp>))]

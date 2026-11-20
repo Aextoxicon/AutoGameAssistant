@@ -36,4 +36,20 @@ public readonly record struct PixelRect(int X, int Y, int W, int H)
             Math.Round((double)H / height, 4)
         ];
     }
+
+    // 判定中心点是否落在本矩形内，边界左闭右开
+    public bool ContainsCenter(double cx, double cy) =>
+        cx >= X && cx < X + W && cy >= Y && cy < Y + H;
+
+    // 像素坐标按帧尺寸归一化，四舍五入到四位并夹在帧内，宽高至少留一个最小正数
+    public static double[] PctFromPixels(double x, double y, double w, double h, int frameWidth, int frameHeight)
+    {
+        if (frameWidth <= 0 || frameHeight <= 0) { return []; }
+
+        double px = Math.Clamp(Math.Round(x / frameWidth, 4), 0, 1);
+        double py = Math.Clamp(Math.Round(y / frameHeight, 4), 0, 1);
+        double pw = Math.Clamp(Math.Round(w / frameWidth, 4), 0.0001, 1 - px);
+        double ph = Math.Clamp(Math.Round(h / frameHeight, 4), 0.0001, 1 - py);
+        return [px, py, pw, ph];
+    }
 }

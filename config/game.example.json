@@ -45,6 +45,7 @@
       "fail_count": 0
     }
   ],
+  "pages": [],
   "coordinate_table": {
     "rois": [
       { "id": "c3", "pct": [0.3, 0.02, 0.4, 0.06] },
@@ -64,7 +65,7 @@
         "hsv_max": [0.03, 1.0, 1.0]
       }
     ],
-    "ocr": { "lang": "zh-Hans", "roi_only": true },
+    "ocr": { "lang": "zh-Hans", "roi_only": true, "engine": "simd" },
     "key_map": {
       "move_vec": "WASD",
       "look": "MouseMove",
@@ -72,7 +73,9 @@
       "cancel": "Esc",
       "dodge": "Space",
       "attack": "J",
-      "skill": "K"
+      "skill": "K",
+      "zoom_in": "WheelUp",
+      "zoom_out": "WheelDown"
     },
     "move_vec": { "quantize": "8way", "pwm_ms": 16 },
     "embedding_refs": []
@@ -85,7 +88,9 @@
       { "id": "cancel" },
       { "id": "dodge" },
       { "id": "attack", "burst": 2, "cooldown_ms": 300, "cooldown_jitter_ms": 300 },
-      { "id": "skill", "cooldown_ms": 600, "cooldown_jitter_ms": 400 }
+      { "id": "skill", "cooldown_ms": 600, "cooldown_jitter_ms": 400 },
+      { "id": "zoom_in" },
+      { "id": "zoom_out" }
     ],
     "key_interval_ms": 50,
     "cooldown_ms": 400,

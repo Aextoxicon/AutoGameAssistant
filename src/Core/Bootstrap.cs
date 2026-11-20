@@ -4,6 +4,7 @@ using AutoGameAssistant.Core.Exec.Capture;
 using AutoGameAssistant.Core.Exec.Input;
 using AutoGameAssistant.Core.Exec.Ocr;
 using AutoGameAssistant.Core.Exec.Pixel;
+using AutoGameAssistant.Core.Mcp;
 using AutoGameAssistant.Core.Model;
 using AutoGameAssistant.Core.Runtime;
 using System.Text;
@@ -29,6 +30,11 @@ public static class Bootstrap
             return InteractiveShell.Run();
         }
 
+        if (options.Mcp)
+        {
+            return McpServer.Run(Console.In, Console.Out);
+        }
+
         // native日志跟随trace开关，进程级设置一次，早于任何wgc_create
         try
         {
@@ -41,9 +47,20 @@ public static class Bootstrap
         {
         }
 
+        if (options.AskPrompt)
+        {
+            return RunAsk(options.ConfigPath, options.EpisodeWindow, options.Lang);
+        }
+
         if (options.Compile is not null)
         {
             return RunCompileIr(options.Compile, options.Force);
+        }
+
+        if (options.RecoverTemplate is not null)
+        {
+            return RunRecoverTemplate(
+                options.RecoverTemplate, options.OutPath, options.Force, options.Template);
         }
 
         if (options.PickPath is not null)
@@ -97,6 +114,13 @@ public static class Bootstrap
                 options.NominateGoal, options.NominateGame, options.ModelDir,
                 options.ModelPort, options.NominateWindow, options.Lang,
                 options.ConfigPath, options.Force);
+        }
+
+        if (options.RecordGoal is not null)
+        {
+            return RunRecord(
+                options.RecordGoal, options.RecordWindow ?? "", options.NominateGame,
+                options.ModelDir, options.ModelPort, options.Lang, options.Force);
         }
 
         if (string.IsNullOrWhiteSpace(options.ConfigPath))
@@ -192,7 +216,7 @@ public static class Bootstrap
         ITraceSink trace = options.TracePath is null
             ? new NullTraceSink()
             : new JsonlTraceSink(options.TracePath);
-        // 记录层在内、节流层在外，回放校验用内层的真实动作序列
+        // 记录层在内，节流层在外，回放校验用内层的真实动作序列
         RecordingActionSink recorder = new();
 
         (IFrameSource? source, WgcCaptureBackend? capture, IntPtr target, string? liveError) =
@@ -368,7 +392,6 @@ public static class Bootstrap
         return 0;
     }
 
-    // 从模板生成候选池
     private static int RunInit(string slug, string? displayName, bool force, string? templateName)
     {
         string template = ConfigInitializer.FindTemplate(AppContext.BaseDirectory, templateName);
@@ -427,6 +450,12 @@ public static class Bootstrap
                 }
 
                 selection = IrCompiler.ParsePlan(File.ReadAllText(planFile));
+                selection = IrCompiler.EnsureLoopOrder(selection, out bool derivedLoops);
+                if (derivedLoops)
+                {
+                    Console.WriteLine(
+                        $"提示：plan 的 loops 为空，已按 add_loops 顺序拼接（{string.Join("→", selection.LoopOrder)}）");
+                }
             }
             else
             {
@@ -441,12 +470,16 @@ public static class Bootstrap
         catch (JsonException e)
         {
             Console.Error.WriteLine($"编译计划 JSON 无效: {e.Message}");
+            Console.Error.WriteLine(
+                "常见原因：until/guard/expect 必须是断言对象 {op,source,text,negate}，不能写成字符串、空串或裸id");
             return 75;
         }
 
         if (selection.LoopOrder.Count == 0)
         {
-            Console.Error.WriteLine("源配置没有 loop，无法生成可执行流程：先用 --init 补元素与 loop，或走 --nominate");
+            Console.Error.WriteLine(plan.PlanPath is not null
+                ? "编译计划没有给出 loop：loops 要按顺序列出最终执行的 loop id，add_loops 里的新 loop 也要列进去"
+                : "源配置没有 loop，无法生成可执行流程：先用 --init 补元素与 loop，或走 --nominate");
             return 75;
         }
 
@@ -465,12 +498,94 @@ public static class Bootstrap
         Console.WriteLine($"已编译 {result.Path}");
         Console.WriteLine($"保留元素={config.SemanticTable.Count} 哨兵={config.CoordinateTable.Sentinels.Count} "
             + $"ROI={config.CoordinateTable.Rois.Count} loop={config.Loop.Count}（顺序: {string.Join("→", selection.LoopOrder)}）");
+        int noUntil = config.Loop.Count(x => x.Until is null);
+        if (noUntil > 0)
+        {
+            Console.WriteLine(
+                $"提示：{noUntil} 个 loop 没有 until（无终态），靠 branch.next 串联与 max_ticks/on_table_miss 兜底");
+        }
         Console.WriteLine($"下一步: aga --config {result.Path} --check");
         return 0;
     }
 
+    // 把IR反哺成半通用模板候选，清坐标后供人审再升级golden
+    private static int RunRecoverTemplate(
+        string source, string? outPath, bool force, string? templateName)
+    {
+        string configFile = ResolveSource(source);
+        if (configFile.Length == 0)
+        {
+            Console.Error.WriteLine($"找不到IR配置: {source}");
+            return 74;
+        }
+
+        LoadResult load = ConfigLoader.Load(configFile);
+        if (!load.Success || load.Config is null)
+        {
+            Cli.PrintErrors(load.Errors);
+            return 65;
+        }
+
+        IReadOnlyList<string> irErrors = ConfigValidator.Validate(load.Config, requireContent: true);
+        if (irErrors.Count > 0)
+        {
+            Cli.PrintErrors(irErrors);
+            return 66;
+        }
+
+        string template = ConfigInitializer.FindTemplate(AppContext.BaseDirectory, templateName);
+        if (template.Length == 0)
+        {
+            Console.Error.WriteLine(
+                $"找不到模板 config/{templateName ?? ConfigInitializer.TemplateName}");
+            return 72;
+        }
+
+        LoadResult templateLoad = ConfigLoader.Load(template);
+        if (!templateLoad.Success || templateLoad.Config is null)
+        {
+            Cli.PrintErrors(templateLoad.Errors);
+            return 65;
+        }
+
+        string output = Path.GetFullPath(outPath ?? TemplateRecovery.DefaultPath);
+        RecoveryResult result = TemplateRecovery.Recover(
+            load.Config, templateLoad.Config, ReadSchemaNotes(template), output, force);
+        if (!result.Success)
+        {
+            Cli.PrintErrors(result.Errors);
+            return 76;
+        }
+
+        GameConfig recovered = result.Config!;
+        Console.WriteLine($"已反哺模板 → {result.Path}");
+        Console.WriteLine($"元素={recovered.SemanticTable.Count} loop={recovered.Loop.Count}"
+            + $"（顺序: {string.Join("→", recovered.Loop.Select(x => x.Id))}）"
+            + $" 清理项={result.Notes.Count}");
+        foreach (string note in result.Notes) { Console.WriteLine("  - " + note); }
+        Console.WriteLine(
+            "半通用档：文字锚点与流程保留，ROI/哨兵/颜色坐标已清空；人审后再合并进 config/template.json");
+        return 0;
+    }
+
+    // 字段说明属于golden模板，反哺产物沿用原文，避免人审时丢文档
+    private static string? ReadSchemaNotes(string templatePath)
+    {
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(File.ReadAllText(templatePath));
+            return document.RootElement.TryGetProperty("_schema_notes", out JsonElement notes)
+                ? notes.GetRawText()
+                : null;
+        }
+        catch (Exception e) when (e is IOException or JsonException)
+        {
+            return null;
+        }
+    }
+
     // 未给CSV的维度默认保留源配置全部，只对显式给出的维度做减法
-    // loop同理：不给--loops就按源配置现有顺序全部拼接
+    // 不给--loops就按源配置现有顺序全部拼接
     internal static IrSelection BuildSelection(CompilePlanOptions plan, GameConfig config)
     {
         IReadOnlyList<string> keep = Split(plan.Keep);
@@ -529,8 +644,245 @@ public static class Bootstrap
         return File.Exists(direct) ? direct : "";
     }
 
+    // 输出"提示词+配置+屏幕OCR"，整段丢给网页模型产plan
+    private static int RunAsk(string? configPath, string? window, string? lang)
+    {
+        if (string.IsNullOrWhiteSpace(configPath))
+        {
+            Console.Error.WriteLine("缺少 --config <path>");
+            return 64;
+        }
+
+        string source = ResolveSource(configPath);
+        if (source.Length == 0)
+        {
+            Console.Error.WriteLine($"找不到配置: {configPath}");
+            return 74;
+        }
+
+        string json;
+        try { json = File.ReadAllText(source); }
+        catch (IOException e)
+        {
+            Console.Error.WriteLine($"读取失败: {e.Message}");
+            return 74;
+        }
+
+        Console.WriteLine("=== 提示词 ===");
+        Console.WriteLine(AuthoringPrompt.Resolve(json));
+        Console.WriteLine();
+        Console.WriteLine("=== 现有配置 ===");
+        Console.WriteLine(json.TrimEnd());
+        Console.WriteLine();
+
+        if (!string.IsNullOrWhiteSpace(window))
+        {
+            (int w, int h, List<OcrLine> lines) = ReadWindowForNomination(window, lang);
+            Console.WriteLine("=== 当前屏幕OCR ===");
+            if (lines.Count == 0)
+            {
+                Console.Error.WriteLine("没读到文字：确认窗口未最小化/未被遮挡");
+            }
+            else
+            {
+                foreach (OcrLine line in lines)
+                {
+                    Console.WriteLine($"{line.Text}\tpct={FormatPct(line.Box, w, h)}");
+                }
+            }
+
+            Console.WriteLine();
+        }
+
+        Console.WriteLine("把上面整段复制给网页模型，要求只输出 plan JSON，");
+        Console.WriteLine($"存成 build/plan.json 后运行: aga --compile-ir {configPath} --plan build/plan.json");
+        return 0;
+    }
+
+    private static string FormatPct(OcrBox box, int w, int h) => string.Join(",", box.ToPct(w, h));
+
+    // 每步抓一帧→小模型只答按哪个键/点第几行→攒成IR
+    // 模型每步只做一次选择，不碰流程规划，跨屏由人推进游戏
+    private static int RunRecord(
+        string goal, string window, string? gameId, string? modelDir, int port, string? lang, bool force)
+    {
+        if (TextInput.IsDirective(goal))
+        {
+            TextInput.TryResolve(goal, Directory.GetCurrentDirectory(), out string resolved, out string error);
+            if (error.Length > 0)
+            {
+                Console.Error.WriteLine(error);
+                return 64;
+            }
+
+            goal = TextInput.ToSingleLine(resolved);
+        }
+
+        switch (TextInput.Judge(goal))
+        {
+            case LongTextVerdict.Transcript:
+                Console.Error.WriteLine("目标疑似整段终端/日志内容，不是有效目标：请复制目标那句话，或写进txt用 @文件名");
+                return 64;
+            case LongTextVerdict.Garbled:
+                Console.Error.WriteLine("目标里大量问号，像是终端编码坏了：请用 @clip 或把目标存成txt用@文件名");
+                return 64;
+            case LongTextVerdict.TooLong:
+                Console.Error.WriteLine("警告：目标过长，单步决策用不上这么多描述");
+                break;
+        }
+
+        if (string.IsNullOrWhiteSpace(window))
+        {
+            Console.Error.WriteLine("--record 需要 --window <标题>：每一步都要抓当前画面");
+            return 64;
+        }
+
+        if (string.IsNullOrWhiteSpace(gameId))
+        {
+            Console.Error.WriteLine("--record 需要 --game-id <slug>：录制产物落 config/game.<slug>.ir.json");
+            return 64;
+        }
+
+        string template = ConfigInitializer.FindTemplate(AppContext.BaseDirectory);
+        if (template.Length == 0)
+        {
+            Console.Error.WriteLine("找不到 config/template.json");
+            return 70;
+        }
+
+        LoadResult load = ConfigLoader.Load(template);
+        if (!load.Success || load.Config is null)
+        {
+            Cli.PrintErrors(load.Errors);
+            return 65;
+        }
+
+        List<string> verbs = [.. load.Config.Action.Verbs.Select(x => x.Id)];
+        if (verbs.Count == 0)
+        {
+            Console.Error.WriteLine("模板里没有动作集，模型无从选择");
+            return 70;
+        }
+
+        string dir = modelDir ?? "models";
+        string modelPath = Path.GetFullPath(Path.Combine(dir, "qwen3-0.6b-q4_k_m.gguf"));
+        if (!File.Exists(modelPath))
+        {
+            Console.Error.WriteLine($"模型文件不存在: {modelPath}");
+            return 70;
+        }
+
+        // grammar随每次请求下发（行号按本帧枚举），服务端不需要grammar文件
+        ModelServerSpec spec = ModelServerSpec.ForLlamaServer(
+            port, modelPath, maxTokens: StepClient.MaxTokens,
+            exePath: LlamaServerLocator.Resolve(), contextSize: 2048, gpuLayers: 0);
+
+        List<RecordedStep> steps = [];
+        try
+        {
+            using var server = LocalModelServer.Spawn(spec);
+            Cli.PrintStage(1, $"model    ready={server.IsReady} exe={Path.GetFileName(spec.ExePath)}");
+            var client = new StepClient(server);
+
+            while (true)
+            {
+                (int w, int h, List<OcrLine> lines) = ReadWindowForNomination(window, lang);
+                if (lines.Count == 0)
+                {
+                    Console.Error.WriteLine("画面没读到文字：确认窗口未最小化/未被遮挡");
+                    if (!AskContinue("回车重抓, q结束")) { break; }
+                    continue;
+                }
+
+                Console.WriteLine($"当前画面 {lines.Count} 行:");
+                for (int i = 0; i < lines.Count; i++)
+                {
+                    Console.WriteLine($"  {i + 1}. {lines[i].Text}\tpct={FormatPct(lines[i].Box, w, h)}");
+                }
+
+                StepResult? result = null;
+                for (int attempt = 0; attempt < 3 && result?.Choice is null; attempt++)
+                {
+                    result = client.Ask(
+                        goal,
+                        [.. lines.Select(x => TextNormalizer.CollapseCjkSpaces(x.Text))],
+                        verbs);
+                    if (result.Choice is null)
+                    {
+                        Console.Error.WriteLine($"模型没给出可用动作: {result.Error}");
+                    }
+                }
+
+                if (result?.Choice is null)
+                {
+                    if (!AskContinue("回车重问, q结束")) { break; }
+                    continue;
+                }
+
+                StepChoice choice = result.Choice;
+                OcrLine? hit = choice.AnchorText.Length == 0
+                    ? null
+                    : lines.FirstOrDefault(
+                        l => TextNormalizer.CollapseCjkSpaces(l.Text).Trim() == choice.AnchorText);
+                string label = hit?.Text ?? "只按键不点";
+                Console.WriteLine($"模型建议: {choice.Verb} → {label}");
+
+                InteractiveShell.FlushInput();
+                Console.Write("回车接受, r重问, s结束录制, e跳过这步: ");
+                string action = (Console.ReadLine() ?? "").Trim().ToLowerInvariant();
+                if (action is "s" or "quit") { break; }
+                if (action is "e" or "r") { continue; }
+
+                if (hit is not null)
+                {
+                    OcrLine hitLine = hit.Value;
+                    steps.Add(new RecordedStep(choice.Verb, choice.AnchorText, hitLine.Text, PctOf(hitLine.Box, w, h)));
+                }
+                else
+                {
+                    steps.Add(new RecordedStep(choice.Verb, "", "", []));
+                }
+
+                Console.WriteLine($"已录 {steps.Count} 步：把游戏推进到下一屏后回车");
+                InteractiveShell.FlushInput();
+                if (Console.ReadLine() is null) { break; }
+            }
+        }
+        catch (Exception e) when (e is ModelServerException or IOException or System.ComponentModel.Win32Exception)
+        {
+            Console.Error.WriteLine($"模型server启动失败: {e.Message}");
+            Console.Error.WriteLine("安装: winget install ggml.llamacpp,或用 --model-dir 指定模型目录");
+            return 71;
+        }
+
+        if (steps.Count == 0)
+        {
+            Console.Error.WriteLine("没录到任何步骤，未产出IR");
+            return 75;
+        }
+
+        Console.WriteLine($"录制完成 {steps.Count} 步:");
+        for (int i = 0; i < steps.Count; i++)
+        {
+            RecordedStep step = steps[i];
+            Console.WriteLine($"  {i + 1}. {step.Verb} → {(step.AnchorText.Length > 0 ? step.Label : "只按键")}");
+        }
+
+        return BuildFirstIr(gameId, StepRecorder.BuildPlan(steps), force);
+    }
+
+    private static bool AskContinue(string prompt)
+    {
+        InteractiveShell.FlushInput();
+        Console.Write(prompt + ": ");
+        string answer = (Console.ReadLine() ?? "q").Trim().ToLowerInvariant();
+        return answer is not ("q" or "quit");
+    }
+
+    private static double[] PctOf(OcrBox box, int w, int h) => box.ToPct(w, h);
+
     // 一句目标→模型薄提名→OCR补坐标→plan，模型用完即杀
-    // 给--config时把plan保守并入该配置，产物落 .ir.json
+    // 给--config时把plan保守并入该配置，产物落.ir.json
     private static int RunNominate(
         string goal, string? gameId, string? modelDir, int port, string? window, string? lang,
         string? baseConfig, bool force)
@@ -545,6 +897,24 @@ public static class Bootstrap
             }
 
             goal = TextInput.ToSingleLine(resolved);
+        }
+
+        switch (TextInput.Judge(goal))
+        {
+            case LongTextVerdict.Transcript:
+                Console.Error.WriteLine("目标疑似终端回放，不是有效目标：请复制目标那句话，或写进txt用 @文件名");
+                return 64;
+            case LongTextVerdict.Garbled:
+                Console.Error.WriteLine("目标里大量问号，像是终端编码坏了：请用 @clip 或写进txt用 @文件名");
+                return 64;
+            case LongTextVerdict.TooLong:
+                Console.Error.WriteLine("警告：目标过长，模型很难匹配到画面锚点");
+                break;
+        }
+
+        if (string.IsNullOrWhiteSpace(window))
+        {
+            Console.Error.WriteLine("提示：未指定 --nominate-window，抓不到画面文字，锚点会全部进 Unresolved");
         }
 
         string dir = modelDir ?? "models";
@@ -602,6 +972,13 @@ public static class Bootstrap
 
         NominationTranslation translation = NominationTranslator.Translate(
             result.Draft, ocrLines, frameW, frameH);
+        if (translation.Plan.AddElements.Count == 0)
+        {
+            Console.Error.WriteLine(ocrLines.Count == 0
+                ? "画面没有读到任何文字：确认窗口未最小化/未被遮挡，或换 --nominate-window"
+                : $"画面读到 {ocrLines.Count} 行文字，但提名锚点都没匹配上：目标里的词可能不在当前画面");
+        }
+
         string planJson = JsonSerializer.Serialize(translation.Plan, AgaJsonContext.Default.CompilePlan);
 
         Console.WriteLine("薄提名与翻译结果:");
@@ -628,7 +1005,69 @@ public static class Bootstrap
             return MergeIntoBase(baseConfig, translation.Plan, force);
         }
 
+        // 提名是静态的（只读一帧，不点游戏），有游戏标识就直接落首版IR
+        if (!string.IsNullOrWhiteSpace(gameId))
+        {
+            return BuildFirstIr(gameId, translation.Plan, force);
+        }
+
         return 0;
+    }
+
+    // 以template.json为骨架，把提名产物直接编译成首版IR，全部Hypothesis待真跑验证
+    private static int BuildFirstIr(string slug, CompilePlan plan, bool force)
+    {
+        if (!ConfigInitializer.IsValidSlug(slug))
+        {
+            Console.Error.WriteLine("游戏标识只允许小写字母、数字、下划线、连字符，且不能以连字符开头");
+            return 73;
+        }
+
+        if (plan.AddElements.Count == 0 && plan.AddLoops.Count == 0)
+        {
+            Console.Error.WriteLine("没有命中任何锚点，无法产出首版IR：给 --nominate-window 抓一帧OCR，或用 --config 并入已有配置");
+            return 75;
+        }
+
+        string template = ConfigInitializer.FindTemplate(AppContext.BaseDirectory);
+        if (template.Length == 0)
+        {
+            Console.Error.WriteLine("找不到 config/template.json");
+            return 70;
+        }
+
+        LoadResult load = ConfigLoader.Load(template);
+        if (!load.Success || load.Config is null)
+        {
+            Cli.PrintErrors(load.Errors);
+            return 65;
+        }
+
+        GameConfig config = load.Config;
+        ApplyGameMeta(config, slug);
+        CompilePlan merged = PlanMerger.Merge(plan, config);
+        string output = Path.Combine(Path.GetDirectoryName(template)!, $"game.{slug}.ir.json");
+        CompileResult result = IrCompiler.Compile(config, IrCompiler.FromPlan(merged), output, force);
+        if (!result.Success)
+        {
+            Cli.PrintErrors(result.Errors);
+            return 76;
+        }
+
+        GameConfig ir = result.Config!;
+        Console.WriteLine($"已生成首版IR → {result.Path}");
+        Console.WriteLine($"元素={ir.SemanticTable.Count} 哨兵={ir.CoordinateTable.Sentinels.Count} "
+            + $"ROI={ir.CoordinateTable.Rois.Count} loop={ir.Loop.Count}（顺序: {string.Join("→", merged.Loops)}）");
+        Console.WriteLine("全部为Hypothesis，需 --window 真跑并 replay match 才晋升");
+        return 0;
+    }
+
+    internal static void ApplyGameMeta(GameConfig config, string slug)
+    {
+        string gameId = $"urn:autogame:game:{slug}";
+        config.Meta.GameId = gameId;
+        config.Meta.GameName = slug;
+        config.Meta.Namespace = ["urn:autogame:generic", gameId];
     }
 
     // 已有元素/loop全保留，新项避让重名，锚点相同的复用已有元素
@@ -648,7 +1087,15 @@ public static class Bootstrap
             return 65;
         }
 
+        PlanMerger.DropReplacedLoops(load.Config, plan);
         CompilePlan merged = PlanMerger.Merge(plan, load.Config);
+        if (merged.Loops.Count == 0)
+        {
+            Console.Error.WriteLine("本次没有命中任何锚点（未给 --nominate-window 或画面不含锚点文字），基线也没有可用 loop，无法生成IR");
+            Console.Error.WriteLine("请给 --nominate-window 指定游戏窗口抓一帧OCR，或改用已有元素/loop的配置作基线");
+            return 75;
+        }
+
         CompileResult result = IrCompiler.Compile(
             load.Config, IrCompiler.FromPlan(merged), IrOutputPath(baseFile), force);
         if (!result.Success)
@@ -679,7 +1126,7 @@ public static class Bootstrap
         if (hwnd == IntPtr.Zero) { return (0, 0, []); }
 
         using var capture = new WgcCaptureBackend(hwnd);
-        var ocr = new RealOcrSource();
+        var ocr = OcrSourceFactory.Create();
         if (!capture.Available || !ocr.Available) { return (0, 0, []); }
 
         RoiFrame frame = default;
@@ -691,8 +1138,8 @@ public static class Bootstrap
         }
 
         if (frame.Bgra.Length == 0) { return (0, 0, []); }
-        List<OcrBox> boxes = [.. ocr.ReadBoxes(frame, new OcrReadSpec(lang, 0, 0, 0, 0))];
-        return (frame.Width, frame.Height, [.. RealOcrSource.ToLines("screen", boxes)]);
+        List<OcrLine> lines = [.. ocr.Read(frame, new OcrReadSpec(lang, 0, 0, 0, 0))];
+        return (frame.Width, frame.Height, lines);
     }
 
     // 抓指定窗口一帧并做OCR，输出文本行与包围盒
@@ -724,10 +1171,10 @@ public static class Bootstrap
             return 68;
         }
 
-        var ocr = new RealOcrSource();
+        var ocr = OcrSourceFactory.Create();
         if (!ocr.Available)
         {
-            Console.Error.WriteLine("wgc_ocr 导出不可用：wgc_capture.dll 未更新");
+            Console.Error.WriteLine("OCR 引擎不可用");
             return 71;
         }
 
@@ -762,9 +1209,9 @@ public static class Bootstrap
         }
 
         string roiLabel = roiW > 0 ? $"{roiX},{roiY},{roiW},{roiH}" : "整帧";
-        Cli.PrintStage(2, $"ocr       lang={lang ?? "系统默认"} roi={roiLabel}");
+        Cli.PrintStage(2, $"ocr       engine={ocr.Id} lang={lang ?? "默认"} roi={roiLabel}");
         long start = Environment.TickCount64;
-        IReadOnlyList<OcrBox> boxes = ocr.ReadBoxes(frame, new OcrReadSpec(lang, roiX, roiY, roiW, roiH));
+        IReadOnlyList<OcrBox> boxes = [.. ocr.Read(frame, new OcrReadSpec(lang, roiX, roiY, roiW, roiH)).Select(x => x.Box)];
         double ms = Environment.TickCount64 - start;
         Cli.PrintStage(3, $"ocr       {boxes.Count} 行 耗时={ms}ms");
         Cli.PrintReading(title, boxes, frame.Width, frame.Height);
@@ -810,10 +1257,10 @@ public static class Bootstrap
             return 68;
         }
 
-        var ocr = new RealOcrSource();
+        var ocr = OcrSourceFactory.Create(load.Config);
         if (!ocr.Available)
         {
-            Console.Error.WriteLine("wgc_ocr 导出不可用：wgc_capture.dll 未更新");
+            Console.Error.WriteLine("OCR 引擎不可用");
             return 71;
         }
 
@@ -910,7 +1357,7 @@ public static class Bootstrap
         };
     }
 
-    // 窗口找不到、DLL不可用、取不到帧都在这里挡住，返回文案而不是抛
+    // 窗口找不到，DLL不可用，取不到帧都在这里挡住，返回文案而不是抛
     private static (IFrameSource? Source, WgcCaptureBackend? Capture, IntPtr Target, string? Error) BuildLiveSource(
         string title, GameConfig config, string? lang)
     {
@@ -927,13 +1374,13 @@ public static class Bootstrap
             return (null, null, IntPtr.Zero, "wgc_capture 不可用：wgc_capture.dll 未编译/未放置，或窗口无法捕获");
         }
 
-        //OCR/哨兵都在DLL里读帧
-        // --read/--observe仍各自构造RealOcrSource读整帧
-        if (!WgcNative.HasExport("wgc_frame_meta") || !WgcNative.HasExport("wgc_ocr_session")
-            || !WgcNative.HasExport("wgc_probe"))
+        bool simd = config.CoordinateTable.Ocr.Engine == "simd";
+        // WinOCR走native帧仓，Simd需要C#读取BGRA后本地推理
+        if (!WgcNative.HasExport("wgc_frame_meta") || !WgcNative.HasExport("wgc_probe")
+            || (!simd && !WgcNative.HasExport("wgc_ocr_session")))
         {
             capture.Dispose();
-            return (null, null, IntPtr.Zero, "wgc_capture.dll 缺少下沉导出(frame_meta/ocr_session/probe)，请重编native");
+            return (null, null, IntPtr.Zero, "wgc_capture.dll 缺少所需下沉导出，请重编native");
         }
 
         // 等首帧的元信息，只取宽高不搬像素
@@ -954,14 +1401,12 @@ public static class Bootstrap
             return (null, null, IntPtr.Zero, "未取到帧");
         }
 
-        SessionOcrSource sessionOcr = new(capture.Session);
         SessionPixelSentinel sessionPixel = new(capture.Session);
-        return (
-            new NativeSessionFrameSource(
-                config, capture, sessionOcr, sessionPixel, width, height, lang),
-            capture,
-            hwnd,
-            null);
+        IFrameSource source = simd
+            ? new ElementFrameSource(config, capture, OcrSourceFactory.Create(config), sessionPixel, width, height, lang)
+            : new NativeSessionFrameSource(
+                config, capture, new SessionOcrSource(capture.Session), sessionPixel, width, height, lang);
+        return (source, capture, hwnd, null);
     }
 
     // 保证AOT安全，且中文不转成转义序列

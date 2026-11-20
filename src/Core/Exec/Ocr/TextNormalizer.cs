@@ -32,7 +32,29 @@ public static class TextNormalizer
         return buffer.ToString().TrimEnd();
     }
 
-    // 去全部空白、全角转半角、英文转小写，标点与空格差异一并抹平
+    // 整行全为CJK或空白时删掉全部空白（OCR给中文排版加的空格），其余情况原样返回
+    public static string CollapseCjkSpaces(string text)
+    {
+        if (string.IsNullOrEmpty(text)) { return ""; }
+
+        bool allCjkOrWs = true;
+        foreach (char c in text)
+        {
+            if (!IsCjk(c) && !char.IsWhiteSpace(c)) { allCjkOrWs = false; break; }
+        }
+
+        if (!allCjkOrWs) { return text; }
+
+        StringBuilder buffer = new(text.Length);
+        foreach (char c in text)
+        {
+            if (!char.IsWhiteSpace(c)) { buffer.Append(c); }
+        }
+
+        return buffer.ToString();
+    }
+
+    // 去全部空白，全角转半角，英文转小写，标点与空格差异一并抹平
     public static string Fold(string text)
     {
         if (string.IsNullOrEmpty(text)) { return ""; }
@@ -48,11 +70,36 @@ public static class TextNormalizer
         return buffer.ToString();
     }
 
+    // 两侧走同一套规则，IR里的文本与OCR读出的文本才对得上
+    // 先按纯CJK行规则删空格再Fold，中英文混排的行由Fold统一去空白
+    public static string Match(string text) => Fold(CollapseCjkSpaces(text));
+
     private static string ToHalfWidth(string text, bool punctuation)
     {
         StringBuilder buffer = new(text.Length);
         foreach (char c in text) { buffer.Append(ToHalfWidth(c, punctuation)); }
         return buffer.ToString();
+    }
+
+    // 编辑距离，锚点模糊匹配用
+    public static int Levenshtein(string a, string b)
+    {
+        if (a.Length == 0) { return b.Length; }
+        if (b.Length == 0) { return a.Length; }
+        int[] prev = new int[b.Length + 1];
+        int[] curr = new int[b.Length + 1];
+        for (int j = 0; j <= b.Length; j++) { prev[j] = j; }
+        for (int i = 1; i <= a.Length; i++)
+        {
+            curr[0] = i;
+            for (int j = 1; j <= b.Length; j++)
+            {
+                int cost = a[i - 1] == b[j - 1] ? 0 : 1;
+                curr[j] = Math.Min(Math.Min(prev[j] + 1, curr[j - 1] + 1), prev[j - 1] + cost);
+            }
+            (prev, curr) = (curr, prev);
+        }
+        return prev[b.Length];
     }
 
     private static char ToHalfWidth(char c, bool punctuation) => c switch

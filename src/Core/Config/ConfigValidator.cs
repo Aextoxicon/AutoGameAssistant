@@ -11,14 +11,16 @@ public static class ConfigValidator
         "scene_fingerprint", "progress_stall", "focus", "capture_ok", "input_ack"
     };
 
-    // 内置分支目标：same_loop留在本环，exit退出，suspend挂起
+    internal static bool IsBuiltinSignal(string id) => BuiltinSignals.Contains(id);
+
+    // same_loop留在本环，exit退出，suspend挂起
     private static readonly HashSet<string> BuiltinTargets = new(StringComparer.Ordinal)
     {
         "same_loop", "exit", "suspend"
     };
 
     public const int CurrentSchemaVersion = 1;
-    // 晋升门槛：hypothesis→verified需连续通过5次assert_after
+    // hypothesis→verified需连续通过5次assert_after
     public const int PromotionPassCount = 5;
 
     // Signals会随语义表遍历增长，故持有引用而非快照
@@ -106,6 +108,7 @@ public static class ConfigValidator
         ValidateMeta(config.Meta, errors);
         ValidateCoordinateTable(config.CoordinateTable, config.Action, errors);
         ValidateSemanticTable(config.SemanticTable, scope, errors);
+        ValidatePages(config.Pages, scope, errors);
         ValidateAction(config.Action, scope, errors);
         ValidateLoop(config.Loop, config.Action, scope, errors);
         ValidateFailurePolicy(config.FailurePolicy, errors);
@@ -162,6 +165,18 @@ public static class ConfigValidator
             if (element.When is not null)
             {
                 ValidateElementWhen($"semantic_table/{element.Id}.when", element, scope, errors);
+
+                // 读数只对ROI内的OCR行有意义，全屏锚点的行不属于这块ROI
+                if (element.Readout is not null
+                    && (element.When.Op != PredicateOp.OcrContains
+                        || string.IsNullOrWhiteSpace(element.When.Source)))
+                {
+                    errors.Add($"semantic_table/{element.Id} 的 readout 需要 OcrContains 且指定 source ROI");
+                }
+            }
+            else if (element.Readout is not null)
+            {
+                errors.Add($"semantic_table/{element.Id} 有 readout 但缺少 when");
             }
 
             scope.Signals.Add(element.Id);
@@ -169,6 +184,48 @@ public static class ConfigValidator
             if (element.Status == ExperienceStatus.Verified && element.PassCount < PromotionPassCount)
             {
                 errors.Add($"semantic_table/{element.Id} 已 verified 但 pass_count < {PromotionPassCount}");
+            }
+        }
+    }
+
+    private static void ValidatePages(List<PageDef> pages, ValidationScope scope, List<string> errors)
+    {
+        HashSet<string> ids = new(StringComparer.Ordinal);
+        foreach (PageDef page in pages)
+        {
+            if (string.IsNullOrWhiteSpace(page.Id))
+            {
+                errors.Add("pages 存在空 id");
+                continue;
+            }
+
+            if (!ids.Add(page.Id))
+            {
+                errors.Add($"pages id 重复: {page.Id}");
+            }
+
+            if (page.Anchors.Count == 0)
+            {
+                errors.Add($"pages/{page.Id} 至少需要一个锚点");
+                continue;
+            }
+
+            if (!page.Anchors.Any(x => x.Required))
+            {
+                errors.Add($"pages/{page.Id} 至少需要一个 required 锚点");
+            }
+
+            foreach (PageAnchor anchor in page.Anchors)
+            {
+                if (string.IsNullOrWhiteSpace(anchor.Text))
+                {
+                    errors.Add($"pages/{page.Id} 存在空锚点文本");
+                }
+
+                if (!string.IsNullOrWhiteSpace(anchor.Source) && !scope.Rois.Contains(anchor.Source))
+                {
+                    errors.Add($"pages/{page.Id} 引用了不存在的 roi: {anchor.Source}");
+                }
             }
         }
     }
@@ -227,6 +284,11 @@ public static class ConfigValidator
             {
                 errors.Add($"coordinate_table.rois/{roi.Id} 越出客户区");
             }
+        }
+
+        if (table.Ocr.Engine is not ("winocr" or "simd"))
+        {
+            errors.Add($"coordinate_table.ocr.engine 不支持: {table.Ocr.Engine}");
         }
 
         foreach (SentinelDef sentinel in table.Sentinels)
@@ -436,7 +498,10 @@ public static class ConfigValidator
                 errors.Add($"{prefix} 的 max_ticks 必须为正");
             }
 
-            ValidatePredicate($"{prefix}.until", loop.Until, scope, errors);
+            if (loop.Until is not null)
+            {
+                ValidatePredicate($"{prefix}.until", loop.Until, scope, errors);
+            }
             foreach (Predicate guard in loop.Guards)
             {
                 ValidatePredicate($"{prefix}.guards", guard, scope, errors);
@@ -506,7 +571,11 @@ public static class ConfigValidator
     private static void ValidatePredicate(
         string path, Predicate predicate, ValidationScope scope, List<string> errors)
     {
-        if (string.IsNullOrWhiteSpace(predicate.Source))
+        // 全屏锚点的source为空，表示不限定区域，其余op仍必须有观测源
+        bool wholeScreen = predicate.Op == PredicateOp.OcrContains
+            && string.IsNullOrWhiteSpace(predicate.Source);
+
+        if (!wholeScreen && string.IsNullOrWhiteSpace(predicate.Source))
         {
             errors.Add($"{path} 的断言缺少观测源");
             return;
@@ -515,7 +584,7 @@ public static class ConfigValidator
         switch (predicate.Op)
         {
             case PredicateOp.OcrContains:
-                if (!scope.Rois.Contains(predicate.Source))
+                if (!string.IsNullOrWhiteSpace(predicate.Source) && !scope.Rois.Contains(predicate.Source))
                 {
                     errors.Add($"{path} 的 OcrContains 引用了未声明的 ROI: {predicate.Source}");
                 }

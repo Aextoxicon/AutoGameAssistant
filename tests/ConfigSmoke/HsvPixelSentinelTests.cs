@@ -5,7 +5,7 @@ namespace AutoGameAssistant.Tests;
 
 public class HsvPixelSentinelTests
 {
-    // 红色跨0：h落在[0.95,1]或[0,0.05]
+    // h落在[0.95,1]或[0,0.05]
     private static readonly HsvRange Red = new(0.95, 0.05, 0.6, 1.0, 0.6, 1.0);
 
     [Fact]

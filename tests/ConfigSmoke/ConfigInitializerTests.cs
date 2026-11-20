@@ -4,7 +4,7 @@ using AutoGameAssistant.Core.Config;
 
 namespace AutoGameAssistant.Tests;
 
-// 从模板生成候选池
+// --init的生成，模板查找与参数解析测试
 public class ConfigInitializerTests : IDisposable
 {
     private readonly string _root = Path.Combine(

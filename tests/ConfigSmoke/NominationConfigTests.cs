@@ -26,6 +26,34 @@ public class NominationConfigTests
     }
 
     [Fact]
+    public void ParseNomination_ReadsVerbAndLoop()
+    {
+        const string json = """
+            {"schema_version":1,"game_id":"g","goal":"x","steps":[{"order":1,"name":"n","anchor_text":"a","verb":"dodge","loop":"enter"}]}
+            """;
+
+        NominationDraft? draft = AgaJson.ParseNomination(json);
+
+        Assert.NotNull(draft);
+        Assert.Equal("dodge", draft.Steps[0].Verb);
+        Assert.Equal("enter", draft.Steps[0].Loop);
+    }
+
+    [Fact]
+    public void ParseNomination_DefaultsVerbToConfirm()
+    {
+        const string json = """
+            {"schema_version":1,"game_id":"g","goal":"x","steps":[{"order":1,"name":"n","anchor_text":"a"}]}
+            """;
+
+        NominationDraft? draft = AgaJson.ParseNomination(json);
+
+        Assert.NotNull(draft);
+        Assert.Equal("confirm", draft.Steps[0].Verb);
+        Assert.Equal("", draft.Steps[0].Loop);
+    }
+
+    [Fact]
     public void ParseNomination_RejectsUnknownField()
     {
         const string json = """

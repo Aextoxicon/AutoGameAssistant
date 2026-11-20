@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" width="640" height="360" role="img" aria-label="DeepSeek Harness calls the AGA MCP server over stdio">
+  <rect width="640" height="360" fill="#0d1a26"/>
+  <rect x="40" y="60" width="200" height="240" rx="16" fill="#16324a" stroke="#2f6f8f" stroke-width="3"/>
+  <text x="140" y="100" fill="#dceaf5" font-family="Segoe UI, Arial, sans-serif" font-size="18" text-anchor="middle">DeepSeek Harness</text>
+  <text x="140" y="132" fill="#8fb4cc" font-family="Segoe UI, Arial, sans-serif" font-size="13" text-anchor="middle">planner + judge</text>
+  <rect x="400" y="60" width="200" height="240" rx="16" fill="#123c34" stroke="#3f8f78" stroke-width="3"/>
+  <text x="500" y="100" fill="#dceaf5" font-family="Segoe UI, Arial, sans-serif" font-size="18" text-anchor="middle">aga --mcp</text>
+  <text x="500" y="132" fill="#8fc9b8" font-family="Segoe UI, Arial, sans-serif" font-size="13" text-anchor="middle">capture + input + IR</text>
+  <path d="M248 150h144" stroke="#4fc3e8" stroke-width="4" marker-end="url(#arrow)"/>
+  <path d="M392 210H248" stroke="#7fe0c7" stroke-width="4" marker-end="url(#arrow2)"/>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0 0l10 5-10 5z" fill="#4fc3e8"/></marker>
+    <marker id="arrow2" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M10 0L0 5l10 5z" fill="#7fe0c7"/></marker>
+  </defs>
+  <text x="320" y="140" fill="#9fd4ea" font-family="Segoe UI, Arial, sans-serif" font-size="12" text-anchor="middle">tools/call (anchor text only)</text>
+  <text x="320" y="232" fill="#9fe0cf" font-family="Segoe UI, Arial, sans-serif" font-size="12" text-anchor="middle">OCR lines + pct, click result</text>
+  <text x="320" y="330" fill="#7d97a8" font-family="Segoe UI, Arial, sans-serif" font-size="12" text-anchor="middle">aga_observe / aga_click / aga_press / aga_compile</text>
+</svg>

@@ -11,7 +11,9 @@ public class SendInputActionSinkTests
     {
         ["confirm"] = "E",
         ["cancel"] = "Esc",
-        ["move_vec"] = "WASD"
+        ["move_vec"] = "WASD",
+        ["zoom_in"] = "WheelUp",
+        ["zoom_out"] = "WheelDown"
     };
 
     [Theory]
@@ -37,6 +39,27 @@ public class SendInputActionSinkTests
         Assert.False(KeyNames.TryParse(key, out _));
     }
 
+    [Theory]
+    [InlineData("WheelUp", 120)]
+    [InlineData("wheelup", 120)]
+    [InlineData("WheelDown", -120)]
+    [InlineData(" WHEELDOWN ", -120)]
+    public void KeyNames_Wheel_ParsesToDelta(string key, int expected)
+    {
+        Assert.True(KeyNames.TryParseWheel(key, out int delta));
+        Assert.Equal(expected, delta);
+    }
+
+    [Theory]
+    [InlineData("E")]
+    [InlineData("WASD")]
+    [InlineData("")]
+    [InlineData("Wheel")]
+    public void KeyNames_Wheel_RejectsNonWheel(string key)
+    {
+        Assert.False(KeyNames.TryParseWheel(key, out _));
+    }
+
     [Fact]
     public void Emit_Foreground_SendsParsedKey()
     {
@@ -48,6 +71,32 @@ public class SendInputActionSinkTests
         Assert.Single(injector.Sent);
         Assert.Equal((0x45, 80, 2), injector.Sent[0]);
         Assert.Equal("", sink.LastRefusal);
+    }
+
+    [Theory]
+    [InlineData("zoom_in", KeyNames.WheelDelta)]
+    [InlineData("zoom_out", -KeyNames.WheelDelta)]
+    public void Emit_Wheel_SendsScrollWithBurst(string verb, int delta)
+    {
+        FakeInjector injector = new();
+        SendInputActionSink sink = new(Target, KeyMap, injector, new FakeProbe());
+        ActionIntent action = new(verb, 0, 3);
+
+        Assert.True(sink.Emit(action));
+        Assert.Empty(injector.Sent);
+        Assert.Single(injector.Scrolled);
+        Assert.Equal((delta, 3), injector.Scrolled[0]);
+        Assert.Equal("", sink.LastRefusal);
+    }
+
+    [Fact]
+    public void Emit_WheelInjectorFails_ReportsNoAck()
+    {
+        FakeInjector injector = new() { AcceptScroll = false };
+        SendInputActionSink sink = new(Target, KeyMap, injector, new FakeProbe());
+
+        Assert.False(sink.Emit(new ActionIntent("zoom_in", 0, 1)));
+        Assert.Equal("input_no_ack", sink.LastRefusal);
     }
 
     [Fact]
@@ -159,13 +208,22 @@ public class SendInputActionSinkTests
     private sealed class FakeInjector : IKeyInjector
     {
         public bool Accept { get; init; } = true;
+        public bool AcceptScroll { get; init; } = true;
         public bool Available => true;
         public List<(int Vk, int HoldMs, int Burst)> Sent { get; } = [];
+        public List<(int Delta, int Times)> Scrolled { get; } = [];
 
         public bool Send(int vk, int holdMs, int burst)
         {
             if (!Accept) { return false; }
             Sent.Add((vk, holdMs, burst));
+            return true;
+        }
+
+        public bool SendScroll(int delta, int times)
+        {
+            if (!AcceptScroll) { return false; }
+            Scrolled.Add((delta, times));
             return true;
         }
     }

@@ -61,12 +61,27 @@ public sealed record CliOptions(
     // -i交互式问答，默认关闭保持命令行可复现
     public bool Interactive { get; init; }
 
-    // --nominate：目标描述→模型薄提名→OCR补坐标→plan
+    // 目标描述→模型薄提名→OCR补坐标→plan
     public string? NominateGoal { get; init; }
     public string? NominateGame { get; init; }
     public string? ModelDir { get; init; }
     public int ModelPort { get; init; } = 18081;
     public string? NominateWindow { get; init; }
+
+    // 分阶段录制，每步让小模型只答动作与行号
+    public string? RecordGoal { get; init; }
+
+    // 录制时每一步要抓的窗口
+    public string? RecordWindow { get; init; }
+
+    // 输出提示词+配置+屏幕OCR，供整段丢给网页模型
+    public bool AskPrompt { get; init; }
+
+    // stdio上跑MCP，暴露observe/click/press确定性能力给外部harness
+    public bool Mcp { get; init; }
+
+    // IR反哺半通用模板，留文字清坐标，产物默认落build/template.generated.json
+    public string? RecoverTemplate { get; init; }
 }
 
 //Parse分派与交互菜单共用，改名只改这里
@@ -107,6 +122,11 @@ public static class CliFlags
     public const string ModelDir = "--model-dir";
     public const string Port = "--port";
     public const string NominateWindow = "--nominate-window";
+    public const string Record = "--record";
+    public const string RecordWindow = "--record-window";
+    public const string Ask = "--ask";
+    public const string Mcp = "--mcp";
+    public const string RecoverTemplate = "--recover-template";
     public const string Init = "--init";
     public const string Name = "--name";
     public const string Force = "--force";
@@ -155,12 +175,17 @@ public static class Cli
         int pickRadius = 20;
         bool arm = false;
         bool interactive = false;
+        bool mcp = false;
         bool hasCompile = false;
         string? nominateGoal = null;
         string? nominateGame = null;
         string? modelDir = null;
         int modelPort = 18081;
         string? nominateWindow = null;
+        string? recordGoal = null;
+        string? recordWindow = null;
+        bool askPrompt = false;
+        string? recoverTemplate = null;
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -264,6 +289,9 @@ public static class Cli
                 case CliFlags.Interactive:
                     interactive = true;
                     break;
+                case CliFlags.Mcp:
+                    mcp = true;
+                    break;
                 case CliFlags.Out when i + 1 < args.Length:
                     outPath = args[++i];
                     break;
@@ -288,6 +316,22 @@ public static class Cli
                     break;
                 case CliFlags.NominateWindow when i + 1 < args.Length:
                     nominateWindow = args[++i];
+                    break;
+                case CliFlags.Record when i + 1 < args.Length:
+                    recordGoal = args[++i];
+                    break;
+                case CliFlags.RecordWindow when i + 1 < args.Length:
+                    recordWindow = args[++i];
+                    break;
+                case CliFlags.Ask:
+                    askPrompt = true;
+                    break;
+                case CliFlags.RecoverTemplate when i + 1 < args.Length:
+                    recoverTemplate = args[++i];
+                    break;
+                case CliFlags.RecoverTemplate:
+                    Console.Error.WriteLine("缺少IR文件: --recover-template <ir.json>");
+                    recoverTemplate = "";
                     break;
                 case CliFlags.Init when i + 1 < args.Length:
                     initSlug = args[++i];
@@ -331,11 +375,16 @@ public static class Cli
             PickRadius = pickRadius,
             Arm = arm,
             Interactive = interactive,
+            Mcp = mcp,
             NominateGoal = nominateGoal,
             NominateGame = nominateGame,
             ModelDir = modelDir,
             ModelPort = modelPort,
-            NominateWindow = nominateWindow
+            NominateWindow = nominateWindow,
+            AskPrompt = askPrompt,
+            RecordGoal = recordGoal,
+            RecordWindow = recordWindow,
+            RecoverTemplate = recoverTemplate
         };
     }
 
@@ -448,6 +497,8 @@ public static class Cli
         Console.WriteLine("  --sentinels <id,..>  保留的像素哨兵");
         Console.WriteLine("  --rois <id,...>      保留的ROI（哨兵引用的ROI会自动补上）");
         Console.WriteLine("  --loops <id,id,..>   保留并串联的loop顺序");
+        Console.WriteLine("  --recover-template <ir> 把IR反哺成半通用模板(保留文字锚点与流程,清空坐标/哨兵/颜色)");
+        Console.WriteLine("                       默认写 build/template.generated.json，人审后再合并进 config/template.json");
         Console.WriteLine("  --config <path>      加载并校验配置，再跑一段假帧 episode");
         Console.WriteLine("  --list               列出需要配置什么");
         Console.WriteLine("  --deps               列出全部依赖并调用运行期依赖骨架");
@@ -466,20 +517,25 @@ public static class Cli
         Console.WriteLine("  --lang <tag>         指定OCR语言(如zh-Hans/en-US)，不给则用系统用户语言");
         Console.WriteLine("  --roi <x,y,w,h>     只识别该矩形区域，不给则整帧");
         Console.WriteLine("  --observe <标题>     按IR连续观测窗口，每帧输出一行确定性JSON");
-        Console.WriteLine("  --out <文件>         配合--observe把JSONL写到文件，stdout只留摘要");
+        Console.WriteLine("  --out <文件>         配合--observe把JSONL写到文件，配合--recover-template指定模板输出路径");
         Console.WriteLine("  --snapshot <文件>    配合--read/--observe把首帧存成BMP(标定颜色与图标模板用)");
         Console.WriteLine("  --pick <bmp>         从截图采样一块区域的颜色，输出可粘贴的哨兵配置");
         Console.WriteLine("  --at <x,y>           采样中心像素坐标，不给则采样整帧");
         Console.WriteLine("  --radius <n>         采样半径像素，默认20");
         Console.WriteLine("  --only-changed       配合--observe，画面无变化的帧只留tick与digest");
         Console.WriteLine("  --nominate <目标>    编译期端到端:模型薄提名→OCR补坐标→plan(JSON写到stdout)");
-        Console.WriteLine("                       配合--config把结果保守并入该配置,产出 .ir.json(已有元素/loop全保留)");
+        Console.WriteLine("                       给--game-id时以template为骨架直接产出 config/game.<id>.ir.json（首版,全Hypothesis）");
+        Console.WriteLine("                       配合--config则把结果保守并入该配置,产出 .ir.json(已有元素/loop全保留)");
         Console.WriteLine("  --game-id <id>       配合--nominate指定游戏标识");
         Console.WriteLine("  --model-dir <目录>   模型目录(gguf+gbnf)，默认 models");
         Console.WriteLine("  --port <n>           模型server端口，默认18081");
         Console.WriteLine("  --nominate-window <标题> 配合--nominate,给定时抓该窗口OCR补坐标,不给则锚点全进Unresolved");
+        Console.WriteLine("  --record <目标>     分阶段录制:每步抓帧→小模型只答按哪个键/点第几行→攒成IR");
+        Console.WriteLine("  --record-window <标题> 配合--record,每一步抓这个窗口的当前画面");
+        Console.WriteLine("  --ask                配合--config/--window:输出提示词+配置+屏幕OCR,整段丢给网页模型出plan");
+        Console.WriteLine("  --mcp                stdio上跑MCP server,暴露observe/click/press给外部harness");
         Console.WriteLine("  --list-windows       列出当前可见窗口标题(hwnd)");
-        Console.WriteLine("  -i, --interactive    交互模式:问答引导执行全部命令,默认关闭");
+        Console.WriteLine("  -i, --interactive    向导:先选一次性提名或逐步录制,默认关闭;其余命令直接用flags");
         Console.WriteLine("  --help               显示本帮助");
         Console.WriteLine();
         Console.WriteLine("示例:");
@@ -487,6 +543,7 @@ public static class Cli
         Console.WriteLine("  aga --compile-ir config/game.asphalt.json --keep primary_button,nav_label --loops enter_mode,select_event");
         Console.WriteLine("  aga --compile-ir config/game.blank.json --plan build/plan.json   # 空池走add_*加法");
         Console.WriteLine("  aga --config config/game.asphalt.ir.json --check");
+        Console.WriteLine("  aga --recover-template config/game.asphalt.ir.json   # IR→半通用模板候选");
         Console.WriteLine("  aga --config config/game.blank.ir.json --ticks 20 --loop start  # 跑Hypothesis产物");
         Console.WriteLine("  aga --observe \"Asphalt\" --config config/game.asphalt.ir.json --ticks 30 --out build/observe.jsonl");
         Console.WriteLine("  aga --list");
@@ -496,6 +553,6 @@ public static class Cli
         Console.WriteLine("  aga --read \"<窗口标题>\" --lang en-US --roi 0,0,900,700");
         Console.WriteLine("  aga --config config/game.example.json --check");
         Console.WriteLine("  aga --config config/game.example.json --trace build/trace.jsonl");
-        Console.WriteLine("  aga -i                    # 交互模式,菜单选命令,逐问参数");
+        Console.WriteLine("  aga -i                    # 提名向导:目标→窗口→基线,产出IR");
     }
 }

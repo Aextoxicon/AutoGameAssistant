@@ -80,7 +80,8 @@ public sealed class NominationClient
     {
         StringBuilder sb = new();
         sb.Append("你是游戏界面配置助手。根据目标和屏幕上识别到的文字，提名3到6个关键界面元素作为步骤。");
-        sb.Append("anchor_text必须原样取自屏幕文字列表，name用简短标识，");
+        sb.Append("anchor_text只能从屏幕文字列表中原样复制，不要改写或翻译，也不要从目标里造词，");
+        sb.Append("目标只用来判断哪些按钮重要，列表里没有对应按钮就换一个或跳过该步。name用简短标识，");
         sb.Append("confidence用High表示文字明确可见、Low表示不确定，why用不超过10个字的短语。只输出紧凑JSON，不要多余空白。");
         sb.Append("\n\n目标：").Append(goal);
         sb.Append("\n屏幕文字：");

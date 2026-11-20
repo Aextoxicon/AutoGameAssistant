@@ -24,7 +24,8 @@ public static class Evaluate
             return null;
         }
 
-        if (ObservationPredicate.Evaluate(loop.Until, observations) == State.Success)
+        if (loop.Until is not null
+            && ObservationPredicate.Evaluate(loop.Until, observations) == State.Success)
         {
             return new Decision(null, null, Decision.Exit);
         }

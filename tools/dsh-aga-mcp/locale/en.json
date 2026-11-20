@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "AGA MCP connection",
+    "description": "Runs aga --mcp over stdio so the agent can observe a game window, click anchors, press verbs, and compile an IR.",
+    "detail": "docs/DETAIL.md"
+  }
+}

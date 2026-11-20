@@ -36,7 +36,7 @@ public static class DependencyProbe
             new DependencyCall(index.Id, DeclaredStatus(index.Id), "stub", index.Available, probed[3].Value),
             new DependencyCall(pixel.Id, DeclaredStatus(pixel.Id), "stub", pixel.Available, probed[2].Value),
             new DependencyCall(input.Id, DeclaredStatus(input.Id), "real", input.Available, $"recorded={input.Recorded.Count}"),
-            new DependencyCall(live.Id, DeclaredStatus(live.Id), "real", live.Available, "keyboard_only;need_foreground"),
+            new DependencyCall(live.Id, DeclaredStatus(live.Id), "real", live.Available, "keyboard+mouse;need_foreground"),
             new DependencyCall("jsonl_trace", DeclaredStatus("jsonl_trace"), "stub", true, "null_sink")
         ];
     }

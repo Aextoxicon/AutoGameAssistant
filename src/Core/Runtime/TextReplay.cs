@@ -16,7 +16,7 @@ public static class TextReplay
         int notSent = 0;
         foreach (TraceEvent traceEvent in events)
         {
-            // 过渡拍、健康拍与断言挂起拍本来就不决策，重算不出可比的东西
+            // 过渡拍，健康拍与断言挂起拍本来就不决策，重算不出可比的东西
             if (traceEvent.Kind is EventKind.Health or EventKind.Assert || traceEvent.Reason == "settle")
             {
                 continue;

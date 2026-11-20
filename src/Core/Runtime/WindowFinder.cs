@@ -46,13 +46,31 @@ internal static class WindowFinder
     [DllImport("user32")]
     private static extern IntPtr GetForegroundWindow();
 
-    // 最小化的先还原，前台锁会拦跨进程抢占，失败交调用方判断
+    [DllImport("user32")]
+    private static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+
+    private const byte VkMenu = 0x12;
+    private const uint KeyEventKeyUp = 2;
+
+    // 最小化的先还原，前台锁会拦跨进程抢占，发一次空ALT解锁后再切并确认真的切到
     public static bool TryActivate(IntPtr hwnd)
     {
         if (hwnd == IntPtr.Zero || !IsWindow(hwnd)) { return false; }
         if (IsIconic(hwnd)) { ShowWindow(hwnd, 9); }
         if (GetForegroundWindow() == hwnd) { return true; }
-        return SetForegroundWindow(hwnd);
+
+        keybd_event(VkMenu, 0, 0, UIntPtr.Zero);
+        bool accepted = SetForegroundWindow(hwnd);
+        keybd_event(VkMenu, 0, KeyEventKeyUp, UIntPtr.Zero);
+        if (!accepted) { return false; }
+
+        for (int i = 0; i < 15; i++)
+        {
+            Thread.Sleep(20);
+            if (GetForegroundWindow() == hwnd) { return true; }
+        }
+
+        return false;
     }
 
     public static IntPtr FindByTitleSubstring(string substr)

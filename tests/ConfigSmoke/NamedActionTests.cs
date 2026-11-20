@@ -4,7 +4,6 @@ using AutoGameAssistant.Core.Model;
 using AutoGameAssistant.Core.Runtime;
 using Handlers = AutoGameAssistant.Core.Handlers;
 
-// 具名动作把verb+点击目标打包，loop按id调用，expect仍留在分支
 public class NamedActionTests
 {
     private static Observation Seen(string id) => new(id, "1", State.Success);

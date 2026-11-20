@@ -33,7 +33,7 @@ public class DependencyTests
         Assert.Equal(4, calls.Count(x => !x.Available));
         Assert.Contains(calls, x => x.Id == "jsonl_trace" && x.Available);
         Assert.Contains(calls, x => x.Id == "recording" && x.Effect == "recorded=1");
-        Assert.Contains(calls, x => x.Id == "send_input" && x.Effect == "keyboard_only;need_foreground");
+        Assert.Contains(calls, x => x.Id == "send_input" && x.Effect == "keyboard+mouse;need_foreground");
     }
 
     [Fact]

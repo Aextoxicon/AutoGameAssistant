@@ -37,7 +37,7 @@ public sealed record CommandDef(
 // 一次已执行的命令，留作导出脚本的输入
 public sealed record SessionCommand(CommandDef Command, IReadOnlyList<string?> Answers);
 
-//ASCII行 + 需要落盘的sidecar文件
+// ASCII行+需要落盘的sidecar文件
 public sealed record SidecarFile(string Path, string Text);
 
 public sealed record ExportPlan(IReadOnlyList<string> Lines, IReadOnlyList<SidecarFile> Files);
@@ -63,6 +63,13 @@ public static class CommandCatalog
             new(CliFlags.Rois, "保留的ROI id,逗号分隔"),
             new(CliFlags.Loops, "串联的loop顺序,逗号分隔"),
             new(CliFlags.Force, "覆盖已存在IR(y/N)", IsSwitch: true)
+        ]),
+        new("recover-template", "IR反哺半通用模板(留文字清坐标)", [],
+        [
+            new(CliFlags.RecoverTemplate, "IR配置", Required: true, Choice: ChoiceKind.IrConfig),
+            new(CliFlags.Out, "输出路径(回车 build/template.generated.json)"),
+            new(CliFlags.Template, "基准模板(输入序号或回车用默认)", Default: ConfigInitializer.TemplateName, Choice: ChoiceKind.Template),
+            new(CliFlags.Force, "覆盖已存在文件(y/N)", IsSwitch: true)
         ]),
         new("check", "只加载并校验配置", [CliFlags.Check],
         [
@@ -111,9 +118,19 @@ public static class CommandCatalog
         new("nominate", "一句目标→模型薄提名→plan(可并入已有配置)", [],
         [
             new(CliFlags.Nominate, "目标描述(支持@clip从剪贴板粘贴)", Required: true, LongText: true),
-            new(CliFlags.GameId, "游戏标识(回车留空)"),
+            new(CliFlags.GameId, "游戏标识(给了则直接产出首版IR,回车留空只出plan)"),
             new(CliFlags.NominateWindow, "供OCR补坐标的窗口标题(回车跳过)"),
             new(CliFlags.Config, "基线配置", Choice: ChoiceKind.AnyConfig, Confirm: true),
+            new(CliFlags.ModelDir, "模型目录", Default: "models"),
+            new(CliFlags.Port, "server端口", Default: "18081"),
+            new(CliFlags.Lang, "OCR语言tag(回车用系统语言)"),
+            new(CliFlags.Force, "覆盖已存在IR(y/N)", IsSwitch: true)
+        ]),
+        new("record", "分阶段录制:每步抓帧让小模型选动作,攒成IR", [],
+        [
+            new(CliFlags.Record, "目标描述(支持@clip从剪贴板粘贴)", Required: true, LongText: true),
+            new(CliFlags.GameId, "游戏标识(产物落game.<id>.ir.json)", Required: true),
+            new(CliFlags.RecordWindow, "游戏窗口标题(每步抓这一屏)", Required: true),
             new(CliFlags.ModelDir, "模型目录", Default: "models"),
             new(CliFlags.Port, "server端口", Default: "18081"),
             new(CliFlags.Lang, "OCR语言tag(回车用系统语言)"),
@@ -217,7 +234,7 @@ public static class ArgAssembler
     public static bool IsYes(string answer) =>
         answer is "y" or "Y" or "1" or "yes" or "YES" or "是";
 
-    // 候选选择：空串用默认，数字按序号取，也可直接输入候选名
+    // 空串用默认，数字按序号取，也可直接输入候选名
     // 纯数字越界一律视为无效（数字不可能是路径），其余输入在allowLiteral时原样返回
     public static string? ResolveChoice(
         string answer, IReadOnlyList<string> choices, string defaultAnswer, bool allowLiteral = false)
@@ -302,44 +319,25 @@ public static class CandidateSource
     }
 }
 
-//收集参数→打印等价命令→交给Bootstrap执行
+// 目标→窗口→基线，其余命令走flags
 public static class InteractiveShell
 {
+    internal const string CommandName = "nominate";
+
     public static int Run()
     {
         List<SessionCommand> history = [];
         PrintBanner();
+        FlushInput();
+        Console.WriteLine("  1. 一次性提名：一句目标 → 模型出plan");
+        Console.WriteLine("  2. 逐步录制：每步抓帧 → 小模型选动作 → 攒成IR");
+        Console.Write("选择(1/2): ");
+        string mode = (Console.ReadLine() ?? "1").Trim();
+        CommandDef command = CommandCatalog.Find(mode == "2" ? "record" : CommandName)!;
         while (true)
         {
-            PrintMenu();
-            FlushInput();
-            Console.Write("选择(0退出,h帮助,s导出脚本): ");
-            string? key = Console.ReadLine();
-            if (key is null) { break; }
-
-            key = key.Trim();
-            if (key is "0" or "q" or "Q" or "quit" or "exit") { break; }
-            if (key is "h" or "H" or "help")
-            {
-                Cli.PrintHelp();
-                continue;
-            }
-
-            if (key is "s" or "S" or "script")
-            {
-                Export(history);
-                continue;
-            }
-
-            CommandDef? command = CommandCatalog.Find(key);
-            if (command is null)
-            {
-                Console.WriteLine("无效选择");
-                continue;
-            }
-
             IReadOnlyList<string?>? answers = AskAll(command);
-            if (answers is null) { continue; }
+            if (answers is null) { break; }
 
             string[] args = ArgAssembler.BuildArgs(command, answers);
             string line = "aga " + ArgAssembler.FormatCommand(args);
@@ -355,10 +353,9 @@ public static class InteractiveShell
                 Console.Error.WriteLine($"执行出错: {e.Message}");
             }
 
-            Console.WriteLine("按回车返回菜单,q退出:");
             FlushInput();
-            string? cont = Console.ReadLine();
-            if (cont?.Trim() is "q" or "Q" or "quit" or "exit") { break; }
+            Console.Write("再跑一次? (y/N): ");
+            if (!ArgAssembler.IsYes(Console.ReadLine()?.Trim() ?? "")) { break; }
         }
 
         Export(history);
@@ -381,7 +378,7 @@ public static class InteractiveShell
     }
 
     // 清掉缓冲里排队的按键，避免一次回车把后面几个问题连着跳过
-    private static void FlushInput()
+    internal static void FlushInput()
     {
         try
         {
@@ -404,17 +401,37 @@ public static class InteractiveShell
         if (answer is null) { return null; }
 
         answer = answer.Trim();
-        if (param.LongText && TextInput.IsDirective(answer))
+        if (param.LongText)
         {
-            TextInput.TryResolve(answer, Directory.GetCurrentDirectory(), out string text, out string error);
-            if (error.Length > 0)
+            if (TextInput.IsDirective(answer))
             {
-                Console.WriteLine($"  {error}");
-                return AskOne(param);
+                TextInput.TryResolve(answer, Directory.GetCurrentDirectory(), out string text, out string error);
+                if (error.Length > 0)
+                {
+                    Console.WriteLine($"  {error}");
+                    return AskOne(param);
+                }
+
+                answer = TextInput.ToSingleLine(text);
+                Console.WriteLine($"  已读取 {text.Length} 字符: {TextInput.Preview(answer, 80)}");
             }
 
-            answer = TextInput.ToSingleLine(text);
-            Console.WriteLine($"  已读取 {text.Length} 字符");
+            switch (TextInput.Judge(answer))
+            {
+                case LongTextVerdict.Transcript:
+                    Console.WriteLine("  这是终端回放，不是目标，请复制目标那句话，或把目标存成txt用@文件名");
+                    return AskOne(param);
+                case LongTextVerdict.Garbled:
+                    Console.WriteLine("  内容里大量问号，像是终端编码坏了，请用 @clip 或把目标存成txt用@文件名");
+                    return AskOne(param);
+                case LongTextVerdict.TooLong:
+                    Console.WriteLine($"  内容超过{TextInput.MaxChars}字符，可能不是一两句话的目标");
+                    FlushInput();
+                    Console.Write("  仍要使用? (y/N): ");
+                    string? keep = Console.ReadLine();
+                    if (!ArgAssembler.IsYes(keep?.Trim() ?? "")) { return AskOne(param); }
+                    break;
+            }
         }
 
         if (answer.Length == 0 && param.Required)
@@ -519,17 +536,7 @@ public static class InteractiveShell
 
     private static void PrintBanner()
     {
-        Console.WriteLine("aga 交互模式");
-        Console.WriteLine("问答,每条命令执行前打印等价命令行,退出时可导出脚本复现");
-    }
-
-    private static void PrintMenu()
-    {
-        Console.WriteLine();
-        for (int i = 0; i < CommandCatalog.All.Count; i++)
-        {
-            CommandDef command = CommandCatalog.All[i];
-            Console.WriteLine($"  {i + 1,2}. {command.Name,-12} {command.Hint}");
-        }
+        Console.WriteLine("aga 向导：一次性提名 或 逐步录制");
+        Console.WriteLine("每条命令执行前打印等价命令行，退出时可导出脚本复现");
     }
 }

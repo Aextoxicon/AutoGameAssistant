@@ -34,7 +34,7 @@ if %ERRORLEVEL%==0 (
   echo Build OK: x64\Release\wgc_capture.dll
   if exist "..\..\src\Core\bin\Release\net10.0" (
     copy /Y "x64\Release\wgc_capture.dll" "..\..\src\Core\bin\Release\net10.0\wgc_capture.dll" >nul
-    echo Copied to ..\..\src\Core\bin\Release\net10.0\wgc_capture.dll (for dotnet run --capture)
+    echo Copied to ..\..\src\Core\bin\Release\net10.0\wgc_capture.dll for dotnet run --capture
   ) else (
     echo Target dir ..\..\src\Core\bin\Release\net10.0 not found
     echo Run "dotnet build -c Release" first, or copy the DLL next to aga.exe manually

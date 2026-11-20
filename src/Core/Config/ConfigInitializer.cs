@@ -134,7 +134,6 @@ public static class ConfigInitializer
         }
     }
 
-    // LoopDef只有status
     private static void ResetLoopStatus(JsonArray? items)
     {
         if (items is null) { return; }
@@ -186,7 +185,7 @@ public static class ConfigInitializer
         return ConfigValidator.Validate(config);
     }
 
-    private static bool IsValidSlug(string slug)
+    public static bool IsValidSlug(string slug)
     {
         if (string.IsNullOrEmpty(slug) || slug.Length > 64 || slug[0] == '-') { return false; }
         foreach (char c in slug)

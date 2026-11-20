@@ -24,7 +24,7 @@ public class InteractiveShellTests
     [Fact]
     public void Catalog_CoversAllBootstrapModes()
     {
-        string[] modes = [CliFlags.Init, CliFlags.CompileIr, CliFlags.Check, CliFlags.Config,
+        string[] modes = [CliFlags.Init, CliFlags.CompileIr, CliFlags.RecoverTemplate, CliFlags.Check, CliFlags.Config,
             CliFlags.Window, CliFlags.Capture, CliFlags.Read, CliFlags.Observe,
             CliFlags.Nominate, CliFlags.Pick, CliFlags.List, CliFlags.Deps,
             CliFlags.ListWindows, CliFlags.Help];
@@ -317,6 +317,12 @@ public class InteractiveShellTests
         command.Params.Single(p => p.Flag == flag);
 
     [Fact]
+    public void Interactive_UsesNominateWizard()
+    {
+        Assert.Equal("nominate", CommandCatalog.Find(InteractiveShell.CommandName)?.Name);
+    }
+
+    [Fact]
     public void Catalog_Nominate_HasBaseConfigAndForce()
     {
         CommandDef nominate = CommandCatalog.Find("nominate")!;
@@ -358,5 +364,27 @@ public class InteractiveShellTests
 
         Assert.Empty(plan.Files);
         Assert.Contains("go multiplayer", Assert.Single(plan.Lines));
+    }
+
+    // 目标/游戏标识/窗口必填，其余走默认值
+    [Fact]
+    public void Catalog_Record_RequiresGoalGameIdAndWindow()
+    {
+        CommandDef record = CommandCatalog.Find("record")!;
+
+        Assert.True(Param(record, CliFlags.Record).Required);
+        Assert.True(Param(record, CliFlags.Record).LongText);
+        Assert.True(Param(record, CliFlags.GameId).Required);
+        Assert.True(Param(record, CliFlags.RecordWindow).Required);
+        Assert.Equal("models", Param(record, CliFlags.ModelDir).Default);
+    }
+
+    [Fact]
+    public void Cli_Record_ParsesGoalAndWindow()
+    {
+        CliOptions options = Cli.Parse(["--record", "点击做好准备", "--record-window", "Asphalt"]);
+
+        Assert.Equal("点击做好准备", options.RecordGoal);
+        Assert.Equal("Asphalt", options.RecordWindow);
     }
 }

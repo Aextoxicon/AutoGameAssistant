@@ -4,7 +4,6 @@ using Xunit;
 namespace AutoGameAssistant.Tests;
 
 // WGC后端在本沙箱/CI无原生DLL，就算DLL存在也无法捕获窗口，测试仅验证构造与ReadRoi不抛异常，且不可用时返回空帧
-// 无论DLL是否存在，构造与ReadRoi都不得抛异常，且不可用时返回空帧
 public class WgcCaptureTests
 {
     [Fact]

@@ -16,6 +16,9 @@ public sealed class NominationStep
     public int Order { get; set; }
     public string Name { get; set; } = "";
     public string AnchorText { get; set; } = "";
+    // 缺省confirm沿用旧行为，loop为空表示与前后同环
+    public string Verb { get; set; } = "confirm";
+    public string Loop { get; set; } = "";
     [JsonConverter(typeof(JsonStringEnumConverter<NominationConfidence>))]
     public NominationConfidence Confidence { get; set; } = NominationConfidence.Low;
     public string Why { get; set; } = "";

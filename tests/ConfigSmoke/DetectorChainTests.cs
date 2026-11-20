@@ -67,24 +67,7 @@ public class DetectorChainTests
         Assert.True(TextReplay.Verify(load.Config!, result.Events, actions.Recorded));
     }
 
-    private static LoadResult Load() => ConfigLoader.Load(FindConfig());
-
-    private static string FindConfig()
-    {
-        DirectoryInfo? dir = new(AppContext.BaseDirectory);
-        while (dir is not null)
-        {
-            string candidate = Path.Combine(dir.FullName, "config", "game.example.json");
-            if (File.Exists(candidate))
-            {
-                return candidate;
-            }
-
-            dir = dir.Parent;
-        }
-
-        throw new FileNotFoundException("找不到 config/game.example.json");
-    }
+    private static LoadResult Load() => ConfigLoader.Load(TestPaths.Example);
 
     private sealed class ReadyDetectors : ICaptureBackend, IOcrSource, IPixelSentinel, IEmbeddingIndex
     {

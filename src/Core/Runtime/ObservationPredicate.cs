@@ -23,14 +23,14 @@ public static class ObservationPredicate
     private static State EvaluateCore(Predicate predicate, IReadOnlyList<Observation> observations) =>
         predicate.Op switch
         {
-            PredicateOp.SignalPresent => Presence(predicate.Source, observations),
-            PredicateOp.SignalAbsent => Flip(Presence(predicate.Source, observations)),
+            PredicateOp.SignalPresent => Presence(predicate, observations),
+            PredicateOp.SignalAbsent => Flip(Presence(predicate.Source, null, observations)),
             PredicateOp.DistanceLte => Numeric(predicate, observations, (actual, limit) => actual <= limit),
             PredicateOp.EnemyHpDeltaLt => Numeric(predicate, observations, (actual, limit) => actual < limit),
-            // 元素类：source是ROI，看这块区域里的文本包不包含判据
+            // source是ROI，看这块区域里的文本包不包含判据
             PredicateOp.OcrContains => Contains(predicate, observations),
-            // 哨兵类：哨兵已按min_ratio判过，观测只看命中与否
-            PredicateOp.Sentinel or PredicateOp.HsvRange => Presence(predicate.Source, observations),
+            // 哨兵已按min_ratio判过，观测只看命中与否
+            PredicateOp.Sentinel or PredicateOp.HsvRange => Presence(predicate.Source, null, observations),
             // 跨tick类单帧答不了，交给C档
             _ => State.Warn
         };
@@ -43,8 +43,18 @@ public static class ObservationPredicate
     };
 
     // 观测里没有这个信号即视为不存在，与元素表的Absent同义
-    private static State Presence(string signalId, IReadOnlyList<Observation> observations)
+    // 带value的断言按数值比，否则看信号在不在
+    private static State Presence(Predicate predicate, IReadOnlyList<Observation> observations) =>
+        Presence(predicate.Source, predicate.Value, observations);
+
+    private static State Presence(
+        string signalId, double? limit, IReadOnlyList<Observation> observations)
     {
+        if (limit is { } bound)
+        {
+            return NumericObservation(signalId, bound, observations, (a, b) => a <= b);
+        }
+
         bool seen = false;
         foreach (Observation item in observations)
         {
@@ -59,21 +69,46 @@ public static class ObservationPredicate
         return seen ? State.Warn : State.Fail;
     }
 
-    // source指ROI，任一来自该ROI的观测文本包含判据即成立
-    // 这块区域压根没进观测向量时答不知道，不能当“确定没有”
-    private static State Contains(Predicate predicate, IReadOnlyList<Observation> observations)
+    // 读数元素的数值与阈值比，读数缺失不算成立也不算不成立
+    private static State NumericObservation(
+        string signalId, double limit, IReadOnlyList<Observation> observations,
+        Func<double, double, bool> compare)
     {
-        string target = TextNormalizer.Fold(predicate.Text);
-        if (target.Length == 0) { return State.Warn; }
-
         bool seen = false;
         foreach (Observation item in observations)
         {
-            if (!item.RoiId.Equals(predicate.Source, StringComparison.Ordinal)) { continue; }
+            if (!item.SignalId.Equals(signalId, StringComparison.Ordinal)) { continue; }
+            if (item.Tri != State.Success) { seen = true; continue; }
+            if (!double.TryParse(
+                    item.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double actual))
+            {
+                seen = true;
+                continue;
+            }
+
+            return compare(actual, limit) ? State.Success : State.Fail;
+        }
+
+        return seen ? State.Warn : State.Fail;
+    }
+
+    // source指ROI，任一来自该ROI的观测文本包含判据即成立
+    // source为空表示全屏找锚点，不限定区域
+    // 这块区域压根没进观测向量时答不知道，不能当“确定没有”
+    private static State Contains(Predicate predicate, IReadOnlyList<Observation> observations)
+    {
+        string target = TextNormalizer.Match(predicate.Text);
+        if (target.Length == 0) { return State.Warn; }
+
+        bool wholeScreen = string.IsNullOrWhiteSpace(predicate.Source);
+        bool seen = false;
+        foreach (Observation item in observations)
+        {
+            if (!wholeScreen && !item.RoiId.Equals(predicate.Source, StringComparison.Ordinal)) { continue; }
 
             seen = true;
             if (item.Tri != State.Success) { continue; }
-            if (TextNormalizer.Fold(item.Value).Contains(target, StringComparison.Ordinal))
+            if (TextNormalizer.Match(item.Value).Contains(target, StringComparison.Ordinal))
             {
                 return State.Success;
             }

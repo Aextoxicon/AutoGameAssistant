@@ -35,6 +35,19 @@ public static class IrCompiler
         return FromPlan(plan);
     }
 
+    // loops为空时按add_loops顺序补齐，否则整份plan编不出流程
+    public static IrSelection EnsureLoopOrder(IrSelection selection, out bool derived)
+    {
+        derived = false;
+        if (selection.LoopOrder.Count > 0 || selection.AddLoops is not { Count: > 0 })
+        {
+            return selection;
+        }
+
+        derived = true;
+        return selection with { LoopOrder = [.. selection.AddLoops.Select(x => x.Id)] };
+    }
+
     public static IrSelection FromPlan(CompilePlan plan) => new(
         plan.KeepElements, plan.KeepSentinels, plan.KeepRois, plan.Loops,
         plan.AddRois, plan.AddSentinels, plan.AddElements, plan.AddActions, plan.AddLoops);
@@ -54,7 +67,7 @@ public static class IrCompiler
 
         GameConfig config = Clone(candidate);
 
-        // 先加法后减法：新增项进候选池，才能被keep选中或被loop引用
+        // 新增项进候选池，才能被keep选中或被loop引用
         List<string> addErrors = ApplyAdditions(config, plan);
         if (addErrors.Count > 0) { return new CompileResult(false, "", null, addErrors); }
 
@@ -95,7 +108,11 @@ public static class IrCompiler
                     keepSentinels.Add(element.When.Source);
                     break;
                 case PredicateOp.OcrContains:
-                    keepRois.Add(element.When.Source);
+                    // source为空表示全屏找锚点，不指向具体ROI
+                    if (!string.IsNullOrWhiteSpace(element.When.Source))
+                    {
+                        keepRois.Add(element.When.Source);
+                    }
                     break;
             }
         }
@@ -110,7 +127,7 @@ public static class IrCompiler
         }
 
         config.CoordinateTable.Rois.RemoveAll(x => !keepRois.Contains(x.Id));
-        // 裁剪后的IR与旧经验、golden样本、图例已无对应关系，留着会被后续回归误用
+        // 裁剪后的IR与旧经验，golden样本，图例已无对应关系，留着会被后续回归误用
         config.Experience.Clear();
         config.Provenance.GoldenRefs.Clear();
         config.Provenance.Fixtures.Clear();
@@ -190,6 +207,8 @@ public static class IrCompiler
 
             switch (element.When.Op)
             {
+                // source为空表示全屏找锚点，不需要ROI也合法
+                case PredicateOp.OcrContains when string.IsNullOrWhiteSpace(element.When.Source):
                 case PredicateOp.OcrContains when knownRois.Contains(element.When.Source):
                 case PredicateOp.Sentinel when knownSentinels.Contains(element.When.Source):
                 case PredicateOp.HsvRange when knownSentinels.Contains(element.When.Source):
@@ -298,7 +317,7 @@ public static class IrCompiler
             for (int b = 0; b < loop.Branches.Count; b++)
             {
                 BranchDef branch = loop.Branches[b];
-                // 带动作的分支不能改去向：跳转拍不动作，串了链动作就永远发不出去
+                // 跳转拍不动作，串了链动作就永远发不出去
                 // 只改去向不重建对象，重建会漏掉后加的字段
                 if (string.IsNullOrWhiteSpace(branch.Do)
                     && !branch.When.Equals("else", StringComparison.Ordinal))
@@ -315,7 +334,7 @@ public static class IrCompiler
     {
         foreach (LoopDef loop in graph)
         {
-            yield return loop.Until.Source;
+            if (loop.Until is not null) { yield return loop.Until.Source; }
             foreach (Predicate guard in loop.Guards) { yield return guard.Source; }
             foreach (BranchDef branch in loop.Branches)
             {
@@ -325,7 +344,7 @@ public static class IrCompiler
     }
 
     // 带缩进落盘，内容哈希仍以AgaJson的归一化字节为准
-    private static byte[] WriteIndented(GameConfig config)
+    internal static byte[] WriteIndented(GameConfig config)
     {
         byte[] compact = AgaJson.SerializeConfig(config);
         if (config.NegativeExpectAcknowledged.Count > 0)
@@ -358,7 +377,7 @@ public static class IrCompiler
         return System.Text.Encoding.UTF8.GetBytes(root.ToJsonString());
     }
 
-    private static GameConfig Clone(GameConfig source)
+    internal static GameConfig Clone(GameConfig source)
     {
         GameConfig? copy = AgaJson.ParseConfig(
             System.Text.Encoding.UTF8.GetString(AgaJson.SerializeConfig(source)));

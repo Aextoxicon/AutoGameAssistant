@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="AGA MCP">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#12304a"/>
+      <stop offset="1" stop-color="#0b1c2c"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="52" fill="url(#bg)"/>
+  <rect x="30" y="30" width="196" height="196" rx="36" fill="none" stroke="#2f6f8f" stroke-width="6"/>
+  <circle cx="128" cy="116" r="46" fill="none" stroke="#4fc3e8" stroke-width="7"/>
+  <circle cx="128" cy="116" r="9" fill="#4fc3e8"/>
+  <path d="M128 54v26M128 152v26M66 116h26M164 116h26" stroke="#4fc3e8" stroke-width="7" stroke-linecap="round"/>
+  <path d="M96 194h64" stroke="#7fe0c7" stroke-width="8" stroke-linecap="round"/>
+  <path d="M96 194l10-12M160 194l-10-12" stroke="#7fe0c7" stroke-width="8" stroke-linecap="round" fill="none"/>
+</svg>

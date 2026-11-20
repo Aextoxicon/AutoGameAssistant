@@ -48,18 +48,24 @@ public sealed class PredicateEvaluator
     };
 
     // ROI内命中目标子串的行，求值与定位共用同一份判定
+    // source为空表示全屏找锚点，不限定区域
     public IReadOnlyList<OcrLine> MatchLines(Predicate predicate, ObservationEvidence evidence)
     {
-        if (!_rois.TryGetValue(predicate.Source, out PixelRect roi)) { return []; }
+        bool wholeScreen = string.IsNullOrWhiteSpace(predicate.Source);
+        PixelRect roi = default;
+        if (!wholeScreen)
+        {
+            if (!_rois.TryGetValue(predicate.Source, out roi)) { return []; }
+        }
 
-        string target = TextNormalizer.Fold(predicate.Text);
+        string target = TextNormalizer.Match(predicate.Text);
         if (target.Length == 0) { return []; }
 
         List<OcrLine> hits = [];
         foreach (OcrLine line in evidence.Lines)
         {
-            if (!Contains(roi, line.Box)) { continue; }
-            if (TextNormalizer.Fold(line.Text).Contains(target, StringComparison.Ordinal)) { hits.Add(line); }
+            if (!wholeScreen && !roi.ContainsCenter(line.Box.CenterX, line.Box.CenterY)) { continue; }
+            if (TextNormalizer.Match(line.Text).Contains(target, StringComparison.Ordinal)) { hits.Add(line); }
         }
 
         return hits;
@@ -83,13 +89,5 @@ public sealed class PredicateEvaluator
         }
 
         return false;
-    }
-
-    // 行框中心落在ROI内即算该ROI的行，边界取左闭右开
-    private static bool Contains(PixelRect roi, OcrBox box)
-    {
-        double cx = box.X + box.Width / 2;
-        double cy = box.Y + box.Height / 2;
-        return cx >= roi.X && cx < roi.X + roi.W && cy >= roi.Y && cy < roi.Y + roi.H;
     }
 }

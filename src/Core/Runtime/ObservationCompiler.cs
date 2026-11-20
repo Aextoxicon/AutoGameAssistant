@@ -28,9 +28,13 @@ public sealed record ObservedElement(
     string RoiId,
     string GroupId,
     State State,
-    string Evidence);
+    string Evidence)
+{
+    // 读数元素的数值，null表示本帧没读到数
+    public double? Value { get; init; }
+}
 
-//digest只对身份、状态、文本与分桶后的位置取哈希，坐标抖动不改变它
+//digest只对身份，状态，文本与分桶后的位置取哈希，坐标抖动不改变它
 public sealed record ObservationFrame(
     IReadOnlyList<ObservedElement> Elements,
     string Digest);
@@ -38,7 +42,7 @@ public sealed record ObservationFrame(
 // 把OCR行与哨兵命中翻译成稳定的元素表，输出只依赖输入，同一帧必得同一结果
 public sealed class ObservationCompiler
 {
-    // 同组判定：纵向间隙小于1.5倍行高，且横向有重叠
+    // 纵向间隙小于1.5倍行高，且横向有重叠
     private const double GroupGapRatio = 1.5;
 
     private readonly GameConfig _config;
@@ -78,29 +82,54 @@ public sealed class ObservationCompiler
         List<ObservedElement> absent = [];
         HashSet<OcrLine> consumed = [];
 
-        // 配置声明的元素每帧必在表里：没命中标Absent，否则下游分不清不在这个界面和识别失败
-        foreach (SemanticElement element in _config.SemanticTable)
+        IReadOnlyList<SemanticElement> table = _config.SemanticTable;
+
+        // ROI绑定的元素先绑，全屏锚点后绑，同一文本多处出现时ROI优先
+        IReadOnlyList<int> order =
+        [
+            .. Enumerable.Range(0, table.Count).OrderBy(i => IsWholeScreen(table[i].When) ? 1 : 0)
+        ];
+
+        IReadOnlyList<ObservedElement>?[] bound = new IReadOnlyList<ObservedElement>?[table.Count];
+
+        foreach (int i in order)
         {
+            SemanticElement element = table[i];
             if (element.When is null)
             {
-                absent.Add(Absent(element, ""));
                 continue;
             }
 
-            if (!_evaluator.Evaluate(element.When, evidence))
+            // 全屏锚点只吃没被ROI元素占走的行
+            ObservationEvidence scoped = IsWholeScreen(element.When)
+                ? evidence with { Lines = [.. evidence.Lines.Where(x => !consumed.Contains(x))] }
+                : evidence;
+
+            if (!_evaluator.Evaluate(element.When, scoped))
             {
-                absent.Add(Absent(element, RoiHint(element.When)));
                 continue;
             }
 
-            IReadOnlyList<ObservedElement> bound = Bind(element, evidence, consumed);
-            if (bound.Count == 0)
+            IReadOnlyList<ObservedElement> hits = Bind(element, scoped, consumed);
+            if (hits.Count == 0)
             {
-                absent.Add(Absent(element, RoiHint(element.When)));
                 continue;
             }
 
-            elements.AddRange(bound);
+            bound[i] = hits;
+        }
+
+        // 按声明顺序还原，没命中的标Absent，下游才分不清不在这个界面和识别失败
+        for (int i = 0; i < table.Count; i++)
+        {
+            SemanticElement element = table[i];
+            if (bound[i] is not null)
+            {
+                elements.AddRange(bound[i]!);
+                continue;
+            }
+
+            absent.Add(Absent(element, element.When is null ? "" : RoiHint(element.When)));
         }
 
         foreach (OcrLine line in evidence.Lines)
@@ -117,24 +146,30 @@ public sealed class ObservationCompiler
                 "", State.Warn, "ocr"));
         }
 
-        IReadOnlyList<ObservedElement> present = SortAndGroup(elements);
+        IReadOnlyList<ObservedElement> present = Readout.Bind(SortAndGroup(elements), _config);
 
         // 未命中的按声明顺序追加在末尾，避免它们挤进命中序列打乱下游按索引的消费
         return new ObservationFrame([.. present, .. absent], Digest(present, absent));
     }
 
+    // source为空表示全屏找锚点
+    private static bool IsWholeScreen(Predicate? when) =>
+        when is not null
+        && when.Op == PredicateOp.OcrContains
+        && string.IsNullOrWhiteSpace(when.Source);
+
     // 未命中时给出本该出现的ROI，框留空表示没有位置证据，不给下游假坐标
     private static ObservedElement Absent(SemanticElement element, string roiId) => new(
         element.Id, element.Kind, "", new ElementBox(0, 0, 0, 0), roiId, "", State.Absent, "absent");
 
-    // 元素的ROI归属：OCR类看source指向的ROI，哨兵类看它挂的roi_ref
+    // OCR类看source指向的ROI，哨兵类看它挂的roi_ref
     private string RoiHint(Predicate when)
     {
         if (when.Op == PredicateOp.OcrContains) { return when.Source; }
         return _sentinelRois.TryGetValue(when.Source, out string? roi) ? roi : "";
     }
 
-    // 只编码身份、状态、文本与2%分桶位置，1px抖动不参与
+    // 只编码身份，状态，文本与2%分桶位置，1px抖动不参与
     private static string Digest(
         IReadOnlyList<ObservedElement> present, IReadOnlyList<ObservedElement> absent)
     {
@@ -158,7 +193,7 @@ public sealed class ObservationCompiler
         return Convert.ToHexString(hash)[..12].ToLowerInvariant();
     }
 
-    // 命中配置的元素：OCR类按行拆实例，同一行的多段文字才合并，哨兵类取整个ROI
+    // OCR类按行拆实例，同一行的多段文字才合并，哨兵类取整个ROI
     private IReadOnlyList<ObservedElement> Bind(
         SemanticElement element, ObservationEvidence evidence, HashSet<OcrLine> consumed)
     {
@@ -177,9 +212,13 @@ public sealed class ObservationCompiler
             {
                 index++;
                 string text = string.Join(" ", group.Select(x => TextNormalizer.Normalize(x.Text)));
+                // 全屏锚点不指定区域，归属按行实际落点反推，落在哪个ROI就算哪个
+                string roiId = string.IsNullOrWhiteSpace(when.Source)
+                    ? RoiOf(Union(group))
+                    : when.Source;
                 instances.Add(new ObservedElement(
                     index == 1 ? element.Id : $"{element.Id}_{index}",
-                    element.Kind, text, ToPct(Union(group)), when.Source,
+                    element.Kind, text, ToPct(Union(group)), roiId,
                     "", State.Success, "ocr"));
             }
 
@@ -304,7 +343,7 @@ public sealed class ObservationCompiler
     {
         foreach ((string id, PixelRect rect) in _roiRects)
         {
-            if (ContainsCenter(rect, box)) { return id; }
+            if (rect.ContainsCenter(box.CenterX, box.CenterY)) { return id; }
         }
 
         return "";
@@ -312,15 +351,6 @@ public sealed class ObservationCompiler
 
     private static bool OverlapsX(ElementBox a, ElementBox b) =>
         a.X < b.X + b.W && b.X < a.X + a.W;
-
-    private static bool ContainsCenter(PixelRect roi, OcrBox box)
-    {
-        double cx = box.X + box.Width / 2;
-        double cy = box.Y + box.Height / 2;
-        return cx >= roi.X && cx < roi.X + roi.W && cy >= roi.Y && cy < roi.Y + roi.H;
-    }
-
-    
 
     private static ElementBox Union(ElementBox a, ElementBox b)
     {
@@ -345,7 +375,7 @@ public sealed class ObservationCompiler
         return new OcrBox("", x0, y0, x1 - x0, y1 - y0);
     }
 
-    // 内容派生id只用roi、文本与纵向分桶，坐标抖动不会改变身份
+    // 内容派生id只用roi，文本与纵向分桶，坐标抖动不会改变身份
     private static string ContentId(string roi, string text, double y)
     {
         string key = $"{roi}|{text}|{ElementBox.Quantize(y)}";
@@ -353,15 +383,15 @@ public sealed class ObservationCompiler
         return "t_" + Convert.ToHexString(hash)[..6].ToLowerInvariant();
     }
 
-    private ElementBox ToPct(OcrBox box) => new(
-        Math.Round(box.X / _width, 4),
-        Math.Round(box.Y / _height, 4),
-        Math.Round(box.Width / _width, 4),
-        Math.Round(box.Height / _height, 4));
+    private ElementBox ToPct(OcrBox box)
+    {
+        double[] pct = box.ToPct(_width, _height);
+        return new ElementBox(pct[0], pct[1], pct[2], pct[3]);
+    }
 
-    private ElementBox ToPct(PixelRect rect) => new(
-        Math.Round((double)rect.X / _width, 4),
-        Math.Round((double)rect.Y / _height, 4),
-        Math.Round((double)rect.W / _width, 4),
-        Math.Round((double)rect.H / _height, 4));
+    private ElementBox ToPct(PixelRect rect)
+    {
+        double[] pct = rect.ToPct(_width, _height);
+        return new ElementBox(pct[0], pct[1], pct[2], pct[3]);
+    }
 }

@@ -39,7 +39,7 @@ public sealed class TickLoop
             observations = [.. context.Frames.Next(tick)];
             observations.AddRange(context.Detectors.Probe(tick));
 
-            // 传感器出问题了立刻停：再跑下去元素只会全Absent，与画面真没东西同形
+            // 再跑下去元素只会全Absent，与画面真没东西同形
             // 这一步必须在决策前，否则接真输入后OCR失灵会变成真的乱按键
             string? health = HealthGate.Check(observations);
             if (health is not null)
@@ -244,7 +244,7 @@ public sealed class TickLoop
                 > context.Config.FailurePolicy.Escalation.CircuitBreakFailRate;
         }
 
-        // 断言失败的去路：目标只认环id，命中且额度未用尽才自救，否则给出停机状态与原因
+        // 目标只认环id，命中且额度未用尽才自救，否则给出停机状态与原因
         (LoopDef? Target, RunState State, string Code) PlanFallback()
         {
             if (!context.Config.Action.OnAssertFail.Immediate.Equals(
@@ -275,7 +275,7 @@ public sealed class TickLoop
             return tickFailure;
         }
 
-        // 健康挂起、跳转与断言挂起共用一条记录路径，保证trace形状一致
+        // 健康挂起，跳转与断言挂起共用一条记录路径，保证trace形状一致
         TraceEvent Emit(
             EventKind kind, RunState machineState, State assertState,
             bool assertedNow, string? actionVerb, string? reason, bool sentNow = false)

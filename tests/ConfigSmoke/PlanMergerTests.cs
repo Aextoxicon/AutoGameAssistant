@@ -3,7 +3,7 @@ using AutoGameAssistant.Core.Config;
 
 namespace AutoGameAssistant.Tests;
 
-//复用锚点、避让重名、保留已有内容
+//复用锚点，避让重名，保留已有内容
 public class PlanMergerTests
 {
     private static GameConfig Base()
@@ -97,11 +97,37 @@ public class PlanMergerTests
 
         LoopDef loop = Assert.Single(merged.AddLoops);
         Assert.Equal("main_2", loop.Id);
-        Assert.Equal("start_2", loop.Until.Source);
+        Assert.Equal("start_2", loop.Until!.Source);
         Assert.Equal("start_2", loop.Branches[0].When);
         Assert.Equal("start_2", loop.Branches[0].ClickTarget);
         Assert.Equal("start_2", loop.Branches[0].Guard!.Source);
         Assert.Equal(["main", "main_2"], merged.Loops);
+    }
+
+    [Fact]
+    public void DropReplacedLoops_ReplacesSameIdOnly()
+    {
+        GameConfig baseConfig = Base();
+        CompilePlan plan = new()
+        {
+            AddLoops = [new LoopDef { Id = "main" }, new LoopDef { Id = "nomination" }]
+        };
+
+        PlanMerger.DropReplacedLoops(baseConfig, plan);
+
+        Assert.Empty(baseConfig.Loop);
+    }
+
+    [Fact]
+    public void DropReplacedLoops_KeepsOtherLoops()
+    {
+        GameConfig baseConfig = Base();
+        CompilePlan plan = new() { AddLoops = [new LoopDef { Id = "nomination" }] };
+
+        PlanMerger.DropReplacedLoops(baseConfig, plan);
+
+        Assert.Single(baseConfig.Loop);
+        Assert.Equal("main", baseConfig.Loop[0].Id);
     }
 
     [Fact]

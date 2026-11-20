@@ -34,7 +34,7 @@ public sealed class SessionState
     public static SessionState FromEscalation(EscalationDef escalation, int retryBudget = 1) =>
         new(escalation.ConsecutiveGapThreshold, escalation.MaxPerEpisode, retryBudget);
 
-    // 一次gap事件：连续计数+1，指纹入去重集，达到连续阈值返回true
+    // 连续计数+1，指纹入去重集，达到连续阈值返回true
     public bool RecordGap(string fingerprint)
     {
         _consecutiveGapCount++;

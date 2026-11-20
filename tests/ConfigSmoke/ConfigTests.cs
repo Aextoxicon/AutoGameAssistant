@@ -490,7 +490,7 @@ public class ConfigTests
             string path = Path.Combine(Path.GetDirectoryName(ConfigPath)!, name);
             GameConfig config = AgaJson.ParseConfig(File.ReadAllText(path))!;
 
-            // 生涯锚点已转正：正向expect认“保证解锁”，无负向expect、无登记
+            // 正向expect认“保证解锁”，无负向expect，无登记
             Assert.Empty(config.NegativeExpectAcknowledged);
             Assert.Empty(ConfigValidator.NegativeExpectations(config));
             Assert.Contains(config.CoordinateTable.Rois, x => x.Id == "career_unlock_banner");
@@ -672,20 +672,5 @@ public class ConfigTests
         return copy;
     }
 
-    private static string FindConfig()
-    {
-        DirectoryInfo? dir = new(AppContext.BaseDirectory);
-        while (dir is not null)
-        {
-            string candidate = Path.Combine(dir.FullName, "config", "game.example.json");
-            if (File.Exists(candidate))
-            {
-                return candidate;
-            }
-
-            dir = dir.Parent;
-        }
-
-        throw new FileNotFoundException("找不到 config/game.example.json");
-    }
+    private static string FindConfig() => TestPaths.Example;
 }

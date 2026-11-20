@@ -29,7 +29,6 @@ public sealed class WgcCaptureBackend : ICaptureBackend, IDisposable
 
     public bool Available { get; }
 
-    // 专线投递帧计数（用于测实际FPS）
     public ulong DeliveredFrames => _session != IntPtr.Zero ? WgcNative.wgc_frame_count(_session) : 0;
 
     // 交给会话版OCR/哨兵直接读native帧仓

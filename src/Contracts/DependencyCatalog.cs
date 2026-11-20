@@ -23,7 +23,7 @@ public static class DependencyCatalog
         new("embedding_index", "core", "runtime", "offline_index", "stub", false, "model_weights",
             "视觉 encoder 离线建索引，运行期只算近邻距离，图标与纹理模糊匹配"),
         new("send_input", "core", "runtime", "os_api", "real", false, "os_builtin",
-            "纯键鼠 SendInput：--arm 下按 key_map 发单键，发前校验急停(F12)与目标前台，复合键(WASD)与鼠标动作未做，IL/UIPI 边界未实测"),
+            "纯键鼠 SendInput：--arm 下按 key_map 发单键/滚轮(WheelUp/Down±120)/左键单击，发前校验急停(F12)与目标前台，复合键(WASD)未做，IL/UIPI 边界未实测"),
         new("recording", "core", "runtime", "pure_code", "real", false, "none",
             "开发期录制 sink，仅记录 Emit 不真正驱动游戏，外层套 ThrottledActionSink 做出口节流"),
         new("jsonl_trace", "core", "runtime", "bcl_file", "real", true, "os_builtin",

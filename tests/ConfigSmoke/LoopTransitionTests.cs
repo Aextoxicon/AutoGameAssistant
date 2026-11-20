@@ -7,7 +7,7 @@ using Handlers = AutoGameAssistant.Core.Handlers;
 
 namespace AutoGameAssistant.Tests;
 
-//until出口、拍数上限、按环id决策、跳转、过渡拍、跳转后回放
+//until出口，拍数上限，按环id决策，跳转，过渡拍，跳转后回放
 public class LoopTransitionTests
 {
     [Fact]
@@ -20,6 +20,17 @@ public class LoopTransitionTests
         Assert.NotNull(decision);
         Assert.Null(decision.Action);
         Assert.Equal(Decision.Exit, decision.Next);
+    }
+
+    // 没写until的环不检查退出，只按分支决策
+    [Fact]
+    public void Decide_NullUntil_SkipsExitCheck()
+    {
+        LoopDef loop = Loop("a", ElseDo("idle"));
+
+        Decision? decision = Handlers.Evaluate.Decide(Config(loop), [Seen("done")], "a");
+
+        Assert.Equal(Decision.SameLoop, decision!.Next);
     }
 
     [Fact]
@@ -169,7 +180,7 @@ public class LoopTransitionTests
     [Fact]
     public void TickLoop_PositiveExpectStillSucceeds()
     {
-        // 正向证据不受影响：目标界面特有信号出现即Success
+        // 目标界面特有信号出现即Success
         GameConfig config = Config(ExpectingLoop());
         var frames = new ScriptedFrames([Seen("go")], [Seen("go"), Seen("done")]);
         EpisodeContext context = Context(config, frames, new RecordingActionSink());

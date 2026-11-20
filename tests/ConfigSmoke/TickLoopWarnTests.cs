@@ -24,7 +24,7 @@ public class TickLoopWarnTests
 
         EpisodeResult result = new TickLoop().Run(context, 4);
 
-        // 断言晚一拍：第一拍只发动作，第二拍才结算出Warn
+        // 第一拍只发动作，第二拍才结算出Warn
         Assert.Equal(4, result.Ticks);
         Assert.False(result.Suspended);
         Assert.Equal(EventKind.Branch, result.Events[0].Kind);
@@ -125,24 +125,7 @@ public class TickLoopWarnTests
         Assert.Empty(empty);
     }
 
-    private static LoadResult Load() => ConfigLoader.Load(FindConfig());
-
-    private static string FindConfig()
-    {
-        DirectoryInfo? dir = new(AppContext.BaseDirectory);
-        while (dir is not null)
-        {
-            string candidate = Path.Combine(dir.FullName, "config", "game.example.json");
-            if (File.Exists(candidate))
-            {
-                return candidate;
-            }
-
-            dir = dir.Parent;
-        }
-
-        throw new FileNotFoundException("找不到config/game.example.json");
-    }
+    private static LoadResult Load() => ConfigLoader.Load(TestPaths.Example);
 
     private sealed class WarnFrameSource : IFrameSource
     {

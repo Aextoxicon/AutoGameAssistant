@@ -93,7 +93,7 @@ public class ColorSamplerTests
     [Fact]
     public void Sample_WideValue_TooWide()
     {
-        // 红由暗到亮渐变，S恒为1、H恒为0，只有V跨度超线
+        // 红由暗到亮渐变，S恒为1，H恒为0，只有V跨度超线
         RoiFrame frame = Frame(40, 40, (x, _) =>
             (B: (byte)0, G: (byte)0, R: (byte)(90 + x * 4)));
 

@@ -54,4 +54,52 @@ public class TextInputTests
     {
         Assert.Equal("去多人联赛 点击做好准备 1s 滚动", TextInput.ToSingleLine("  去多人联赛\n\n点击做好准备\t1s  滚动  "));
     }
+
+    [Theory]
+    [InlineData("> aga --init asphalt --template template.json", true)]
+    [InlineData("选择(0退出,h帮助,s导出脚本): 9", true)]
+    [InlineData("按回车返回菜单,q退出:", true)]
+    [InlineData("配置校验失败，共 1 项 退出码 76", true)]
+    [InlineData("去多人联赛，点击做好准备", false)]
+    public void LooksLikeTranscript_DetectsTerminalDump(string text, bool expected)
+    {
+        Assert.Equal(expected, TextInput.LooksLikeTranscript(text));
+    }
+
+    [Fact]
+    public void Preview_TruncatesAndFlattens()
+    {
+        Assert.Equal("a b c", TextInput.Preview("a\nb  c", 10));
+        Assert.Equal("abc...", TextInput.Preview("abcdef", 3));
+    }
+
+    [Fact]
+    public void Judge_TranscriptIsRejected()
+    {
+        Assert.Equal(LongTextVerdict.Transcript, TextInput.Judge("选择(0退出,h帮助,s导出脚本): 9"));
+    }
+
+    [Fact]
+    public void Judge_TooLongNeedsConfirm()
+    {
+        Assert.Equal(LongTextVerdict.TooLong, TextInput.Judge(new string('字', TextInput.MaxChars + 1)));
+    }
+
+    [Fact]
+    public void Judge_NormalGoalIsOk()
+    {
+        Assert.Equal(LongTextVerdict.Ok, TextInput.Judge("去多人联赛，点击做好准备"));
+    }
+
+    [Fact]
+    public void Judge_GarbledQuestionMarksIsRejected()
+    {
+        Assert.Equal(LongTextVerdict.Garbled, TextInput.Judge("????????????????????"));
+    }
+
+    [Fact]
+    public void Judge_NormalTextWithOneQuestionMarkIsOk()
+    {
+        Assert.Equal(LongTextVerdict.Ok, TextInput.Judge("点击做好准备然后继续?"));
+    }
 }

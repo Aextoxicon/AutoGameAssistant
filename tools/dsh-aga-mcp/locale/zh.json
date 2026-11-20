@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "AGA MCP 连接",
+    "description": "以 stdio 方式运行 aga --mcp，让 agent 观测游戏窗口、按锚点点击、发动作键并编译 IR。",
+    "detail": "docs/DETAIL.md"
+  }
+}

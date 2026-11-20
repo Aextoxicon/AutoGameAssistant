@@ -6,6 +6,15 @@ namespace AutoGameAssistant.Core.Config;
 //已有内容全保留，新项避让重名id，锚点文字相同的复用已有元素
 public static class PlanMerger
 {
+    // 同名loop视为上次提名产物，替换而不是追加，避免nomination_2/3越堆越多
+    public static void DropReplacedLoops(GameConfig baseConfig, CompilePlan plan)
+    {
+        foreach (LoopDef loop in plan.AddLoops ?? [])
+        {
+            baseConfig.Loop.RemoveAll(x => x.Id == loop.Id);
+        }
+    }
+
     public static CompilePlan Merge(CompilePlan plan, GameConfig baseConfig)
     {
         HashSet<string> roiIds = [.. baseConfig.CoordinateTable.Rois.Select(x => x.Id)];
@@ -149,7 +158,7 @@ public static class PlanMerger
         return new LoopDef
         {
             Id = id,
-            Until = Remap(loop.Until, roiMap, sentinelMap, elementMap),
+            Until = loop.Until is null ? null : Remap(loop.Until, roiMap, sentinelMap, elementMap),
             Guards = [.. loop.Guards.Select(x => Remap(x, roiMap, sentinelMap, elementMap))],
             Progress = loop.Progress is null ? null : new ProgressDef
             {

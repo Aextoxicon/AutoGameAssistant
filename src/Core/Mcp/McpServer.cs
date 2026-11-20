@@ -1,0 +1,745 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using AutoGameAssistant.Contracts;
+using AutoGameAssistant.Core.Config;
+using AutoGameAssistant.Core.Exec.Capture;
+using AutoGameAssistant.Core.Exec.Input;
+using AutoGameAssistant.Core.Exec.Ocr;
+using AutoGameAssistant.Core.Exec.Pixel;
+using AutoGameAssistant.Core.Runtime;
+
+namespace AutoGameAssistant.Core.Mcp;
+
+// MCP服务在stdio上跑按行分隔的JSON-RPC
+public static class McpServer
+{
+    public const string ServerName = "aga-mcp";
+    public const string Version = "0.1.0";
+    public const string ProtocolVersion = "2024-11-05";
+
+    // 逐行读请求，逐行写响应，stdin流结束即退出
+    public static int Run(TextReader input, TextWriter output)
+    {
+        while (input.ReadLine() is string line)
+        {
+            if (string.IsNullOrWhiteSpace(line)) { continue; }
+
+            string response = Handle(line);
+            if (response.Length > 0)
+            {
+                output.WriteLine(response);
+                output.Flush();
+            }
+        }
+
+        return 0;
+    }
+
+    internal static string Handle(string line)
+    {
+        JsonDocument doc;
+        try
+        {
+            doc = JsonDocument.Parse(line);
+        }
+        catch (JsonException)
+        {
+            return ErrResponse(default, -32700, "parse error");
+        }
+
+        using (doc)
+        {
+            JsonElement root = doc.RootElement;
+            if (!root.TryGetProperty("id", out JsonElement id))
+            {
+                return "";
+            }
+
+            string method = root.TryGetProperty("method", out JsonElement m) && m.ValueKind == JsonValueKind.String
+                ? m.GetString() ?? ""
+                : "";
+            JsonElement? args = root.TryGetProperty("params", out JsonElement p) ? p : null;
+
+            return method switch
+            {
+                "initialize" => OkResponse(id, w => WriteInitialize(w)),
+                "tools/list" => OkResponse(id, w => WriteToolsList(w)),
+                "tools/call" => CallTool(id, args),
+                _ => ErrResponse(id, -32601, $"method not found: {method}")
+            };
+        }
+    }
+
+    private static void WriteInitialize(Utf8JsonWriter w)
+    {
+        w.WriteString("protocolVersion", ProtocolVersion);
+        w.WriteStartObject("capabilities");
+        w.WriteStartObject("tools");
+        w.WriteEndObject();
+        w.WriteEndObject();
+        w.WriteStartObject("serverInfo");
+        w.WriteString("name", ServerName);
+        w.WriteString("version", Version);
+        w.WriteEndObject();
+    }
+
+    private static void WriteToolsList(Utf8JsonWriter w)
+    {
+        w.WriteStartArray("tools");
+        WriteTool(w, "aga_observe", "抓当前窗口OCR行(text+pct),回signal帧特征(digest/diversity/kind)供lines为空时判加载页,可选存BMP原图,传config时识别当前页面", """
+            {"type":"object","properties":{"window":{"type":"string","description":"窗口标题子串"},"lang":{"type":"string"},"snapshot":{"type":"string","description":"可选,把整帧原图存成BMP的路径"},"settle_ms":{"type":"integer","description":"抓帧前等待毫秒,0~10000"},"config":{"type":"string","description":"可选,含pages签名的配置文件路径,返回current_page"}},"required":["window"]}
+            """);
+        WriteTool(w, "aga_click", "按锚点文字点击(坐标由AGA按当前画面算)", """
+            {"type":"object","properties":{"window":{"type":"string"},"anchor":{"type":"string","description":"本帧OCR行文字,原样复制"}},"required":["window","anchor"]}
+            """);
+        WriteTool(w, "aga_press", "按动作键或滚轮(verb→key_map查表,WheelUp/WheelDown为滚轮一格),可返回按键后画面变化弱证据", """
+            {"type":"object","properties":{"window":{"type":"string"},"verb":{"type":"string"},"times":{"type":"integer","description":"连按/滚轮格数,默认1","minimum":1},"config":{"type":"string","description":"配置文件路径,提供则以key_map映射verb"},"settle_ms":{"type":"integer","description":"按键前等待毫秒,0~10000","minimum":0,"maximum":10000,"default":0},"wait_ms":{"type":"integer","description":"按键后取画面变化回执的等待窗,0~10000,0表示关闭","minimum":0,"maximum":10000,"default":400}},"required":["window","verb"]}
+            """);
+        WriteTool(w, "aga_compile", "提名(锚点序列)→编译IR,坐标由AGA按当前画面算,默认增量合并", """
+            {"type":"object","properties":{"window":{"type":"string","description":"窗口标题子串,内部抓帧算坐标"},"source":{"type":"string","description":"源配置路径(候选池)"},"nomination":{"type":"string","description":"NominationDraft JSON,含goal/steps"},"steps":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"anchor":{"type":"string"},"verb":{"type":"string","description":"动作verb,缺省confirm"},"loop":{"type":"string","description":"环id,相同值的连续步骤归为一环"}}},"description":"便捷形式:[{name,anchor,verb,loop}],与nomination二选一"},"goal":{"type":"string","description":"可选,目标描述,锚点优先匹配"},"output":{"type":"string","description":"输出IR路径,默认源同名.ir.json"},"force":{"type":"boolean","description":"覆盖已存在文件"},"mode":{"type":"string","enum":["merge","replace","loops"],"description":"merge保留已有内容并替换同名loop,replace全量重建,loops只替换本次指定的loop","default":"merge"}},"required":["window","source"]}
+            """);
+        WriteTool(w, "aga_pick", "在窗口当前画面里按点位取色,回ROI的pct与HSV哨兵区间(指认颜色锚点用)", """
+            {"type":"object","properties":{"window":{"type":"string","description":"窗口标题子串"},"at":{"type":"string","description":"像素坐标 x,y,与pct二选一"},"pct":{"type":"string","description":"归一化坐标 x,y(0~1),与at二选一"},"radius":{"type":"integer","description":"取样半径像素,默认20"}},"required":["window"]}
+            """);
+        WriteTool(w, "aga_run_plan", "执行结构化扫描plan,逐卡OCR检查锚点并返回候选,不自动点击", """
+            {"type":"object","properties":{"plan":{"type":"object","properties":{"window":{"type":"string"},"next_key":{"type":"string","default":"Right"},"back_key":{"type":"string","default":"Left"},"claim_anchors":{"type":"array","items":{"type":"string"},"default":["领取"]},"max_cards":{"type":"integer","minimum":1,"maximum":100,"default":30},"stop_after_same":{"type":"integer","minimum":0,"maximum":10,"default":3},"return_to_start":{"type":"boolean","default":true}},"required":["window"]}},"required":["plan"]}
+            """);
+        w.WriteEndArray();
+    }
+
+    private static void WriteTool(Utf8JsonWriter w, string name, string description, string inputSchema)
+    {
+        w.WriteStartObject();
+        w.WriteString("name", name);
+        w.WriteString("description", description);
+        using JsonDocument schema = JsonDocument.Parse(inputSchema);
+        w.WritePropertyName("inputSchema");
+        schema.RootElement.WriteTo(w);
+        w.WriteEndObject();
+    }
+
+    private static string CallTool(JsonElement id, JsonElement? args)
+    {
+        if (args is not { } a || a.ValueKind != JsonValueKind.Object)
+        {
+            return ErrResponse(id, -32602, "invalid params");
+        }
+
+        string name = a.TryGetProperty("name", out JsonElement n) && n.ValueKind == JsonValueKind.String
+            ? n.GetString() ?? ""
+            : "";
+        JsonElement? raw = a.TryGetProperty("arguments", out JsonElement r) ? r : null;
+
+        (string text, bool isError) result;
+        // 工具异常不能带崩整个server，harness那边只会看到断连
+        try
+        {
+            result = name switch
+            {
+                "aga_observe" => Observe(raw),
+                "aga_click" => Click(raw),
+                "aga_press" => Press(raw),
+                "aga_compile" => Compile(raw),
+                "aga_pick" => Pick(raw),
+                "aga_run_plan" => RunPlan(raw),
+                _ => ($"unknown tool: {name}", true)
+            };
+        }
+        catch (Exception ex)
+        {
+            result = ($"工具执行异常: {ex.Message}", true);
+        }
+
+        return OkResponse(id, w =>
+        {
+            w.WriteStartArray("content");
+            w.WriteStartObject();
+            w.WriteString("type", "text");
+            w.WriteString("text", result.text);
+            w.WriteEndObject();
+            w.WriteEndArray();
+            if (result.isError) { w.WriteBoolean("isError", true); }
+        });
+    }
+
+    private static (string, bool) Observe(JsonElement? args)
+    {
+        string? window = Str(args, "window");
+        if (string.IsNullOrWhiteSpace(window))
+        {
+            return (ErrText("缺少 window"), true);
+        }
+
+        string? lang = Str(args, "lang");
+        string? snapshot = Str(args, "snapshot");
+        string? configPath = Str(args, "config");
+        GameConfig? config = null;
+        if (!string.IsNullOrWhiteSpace(configPath))
+        {
+            LoadResult load = ConfigLoader.Load(configPath);
+            if (!load.Success || load.Config is null)
+            {
+                return (ErrText(load.Errors.FirstOrDefault() ?? "配置加载失败"), true);
+            }
+
+            IReadOnlyList<string> errors = ConfigValidator.Validate(load.Config);
+            if (errors.Count > 0)
+            {
+                return (ErrText(errors[0]), true);
+            }
+
+            config = load.Config;
+        }
+
+        Settle(IntArg(args, "settle_ms", 0));
+        ObserveOutcome? obs = McpTools.ObserveWindow(window, lang, snapshot, config);
+        if (obs is null)
+        {
+            return (ErrText("窗口未找到或捕获/OCR不可用"), true);
+        }
+
+        return (Json(obs.W, obs.H, obs.Lines, obs.Snapshot, obs.SnapshotError, obs.Signal, obs.Page), false);
+    }
+
+    // 过场帧靠等，不能让harness每步都自己睡
+    private static void Settle(int settleMs)
+    {
+        if (settleMs > 0) { Thread.Sleep(Math.Min(settleMs, MaxSettleMs)); }
+    }
+
+    private const int MaxSettleMs = 10000;
+
+    private static (string, bool) Click(JsonElement? args)
+    {
+        string? window = Str(args, "window");
+        string? anchor = Str(args, "anchor");
+        if (string.IsNullOrWhiteSpace(window) || string.IsNullOrWhiteSpace(anchor))
+        {
+            return (ErrText("缺少 window/anchor"), true);
+        }
+
+        // 先抢前台再重新观测，避免使用旧帧坐标或误点其他窗口
+        if (FocusForInput(window) is { } focusError)
+        {
+            return (ErrText(focusError), true);
+        }
+
+        Settle(IntArg(args, "settle_ms", 0));
+        ObserveOutcome? obs = McpTools.ObserveWindow(window, null);
+        if (obs is null)
+        {
+            return (ErrText("窗口未找到或捕获/OCR不可用"), true);
+        }
+
+        ObserveOutcome o = obs;
+        if (!McpTools.Click(window, anchor, o.W, o.H, o.Lines, new Win32FocusProbe(), new Win32KeyInjector(),
+                out int sx, out int sy, out string error))
+        {
+            return (ErrText(error), true);
+        }
+
+        return ($"{{\"ok\":true,\"x\":{sx},\"y\":{sy}}}", false);
+    }
+
+    private static (string, bool) Press(JsonElement? args)
+    {
+        string? window = Str(args, "window");
+        string? verb = Str(args, "verb");
+        if (string.IsNullOrWhiteSpace(window) || string.IsNullOrWhiteSpace(verb))
+        {
+            return (ErrText("缺少 window/verb"), true);
+        }
+
+        IReadOnlyDictionary<string, string>? keyMap = null;
+        string? config = Str(args, "config");
+        if (!string.IsNullOrWhiteSpace(config))
+        {
+            LoadResult load = ConfigLoader.Load(config);
+            if (!load.Success)
+            {
+                return (ErrText(load.Errors.FirstOrDefault() ?? "配置加载失败"), true);
+            }
+            keyMap = load.Config!.CoordinateTable.KeyMap;
+        }
+
+        if (FocusForInput(window) is { } focusError)
+        {
+            return (ErrText(focusError), true);
+        }
+
+        Settle(IntArg(args, "settle_ms", 0));
+        int times = IntArg(args, "times", 1);
+        if (!McpTools.Press(window, verb, keyMap, new Win32KeyInjector(), times, out string error))
+        {
+            return (ErrText(error), true);
+        }
+
+        // 按键是否进游戏本机无法直接确认，给一个短窗画面是否变化的弱证据
+        int wait = IntArg(args, "wait_ms", PressReceiptMs);
+        bool? changed = wait > 0 ? ScreenChanged(window, wait) : null;
+        return ($"{{\"ok\":true,\"changed\":{(changed is null ? "null" : changed.Value ? "true" : "false")}}}", false);
+    }
+
+    private const int PressReceiptMs = 400;
+
+    // 按键前后各取一帧比字节，画面变了说明至少有一次屏幕刷新被打动
+    private static bool? ScreenChanged(string window, int waitMs)
+    {
+        RoiFrame before = McpTools.CaptureFrame(window);
+        if (before.Bgra.Length == 0) { return null; }
+
+        Thread.Sleep(Math.Clamp(waitMs, 50, MaxSettleMs));
+        RoiFrame after = McpTools.CaptureFrame(window);
+        if (after.Bgra.Length == 0) { return null; }
+        if (before.Bgra.Length != after.Bgra.Length) { return true; }
+
+        return !before.Bgra.Span.SequenceEqual(after.Bgra.Span);
+    }
+
+    // 后台进程的SendInput落到当前前台窗口，点/按键前先抢前台，抢不到就报错而不是打到别的窗口
+    private static string? FocusForInput(string window)
+    {
+        IntPtr hwnd = WindowFinder.FindByTitleSubstring(window);
+        if (hwnd == IntPtr.Zero) { return $"未找到窗口(标题含 '{window}')"; }
+        if (!WindowFinder.TryActivate(hwnd)) { return "窗口切不到前台，已取消，避免输入落到别的窗口"; }
+
+        return new Win32FocusProbe().IsForeground(hwnd)
+            ? null
+            : "窗口不在前台，已取消，避免输入落到别的窗口";
+    }
+
+    // 提名→抓帧补坐标→编译IR，nomination与steps二选一，坐标不跨MCP
+    private static (string, bool) Compile(JsonElement? args)
+    {
+        string? window = Str(args, "window");
+        string? source = Str(args, "source");
+        if (string.IsNullOrWhiteSpace(window) || string.IsNullOrWhiteSpace(source))
+        {
+            return (ErrText("缺少 window/source"), true);
+        }
+
+        NominationDraft? draft;
+        try
+        {
+            draft = BuildDraft(args);
+        }
+        catch (JsonException e)
+        {
+            return (ErrText($"nomination JSON 无法解析: {e.Message}"), true);
+        }
+
+        if (draft is null)
+        {
+            return (ErrText("缺少 nomination JSON 或 steps 数组"), true);
+        }
+
+        ObserveOutcome? obs = McpTools.ObserveWindow(window, null);
+        if (obs is null)
+        {
+            return (ErrText("窗口未找到或捕获/OCR不可用"), true);
+        }
+
+        ObserveOutcome o = obs;
+        CompileOutcome outcome = McpTools.CompileFromLines(
+            source, draft, o.Lines, o.W, o.H, Str(args, "output"), Bool(args, "force"),
+            Str(args, "mode") ?? "merge");
+        return (CompileJson(outcome), !outcome.Success);
+    }
+
+    private static (string, bool) RunPlan(JsonElement? args)
+    {
+        if (args is not { } a || !a.TryGetProperty("plan", out JsonElement plan)
+            || plan.ValueKind != JsonValueKind.Object)
+        {
+            return (ErrText("缺少 plan 对象"), true);
+        }
+
+        PlanCompileResult compiled = TaskPlanCompiler.Compile(plan.GetRawText());
+        if (!compiled.Success || compiled.Plan is null)
+        {
+            return (ErrText(compiled.Errors.FirstOrDefault() ?? "plan 编译失败"), true);
+        }
+
+        PlanRunOutcome outcome = McpTools.RunTaskPlan(compiled.Plan);
+        return (PlanRunJson(outcome), !outcome.Success);
+    }
+
+    private static string PlanRunJson(PlanRunOutcome outcome)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = NewWriter(stream))
+        {
+            writer.WriteStartObject();
+            writer.WriteBoolean("ok", outcome.Success);
+            writer.WriteNumber("scanned", outcome.Scanned);
+            writer.WriteString("stopped", outcome.Stopped);
+            if (outcome.Error is not null) { writer.WriteString("error", outcome.Error); }
+            writer.WriteStartArray("claims");
+            foreach (PlanClaim claim in outcome.Claims)
+            {
+                writer.WriteStartObject();
+                writer.WriteNumber("card", claim.Card);
+                writer.WriteString("title", claim.Title);
+                writer.WriteStartArray("hits");
+                foreach (PlanAnchorHit hit in claim.Hits)
+                {
+                    writer.WriteStartObject();
+                    writer.WriteString("text", hit.Text);
+                    writer.WriteStartArray("pct");
+                    foreach (double value in hit.Pct) { writer.WriteNumberValue(Math.Round(value, 4)); }
+                    writer.WriteEndArray();
+                    writer.WriteEndObject();
+                }
+                writer.WriteEndArray();
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
+        return Encoding.UTF8.GetString(stream.ToArray());
+    }
+
+    private static (string, bool) Pick(JsonElement? args)
+    {
+        string? window = Str(args, "window");
+        if (string.IsNullOrWhiteSpace(window)) { return (ErrText("缺少 window"), true); }
+
+        RoiFrame frame = McpTools.CaptureFrame(window);
+        if (frame.Bgra.Length == 0)
+        {
+            return (ErrText("窗口未找到或捕获不可用"), true);
+        }
+
+        if (!TryPoint(args, frame.Width, frame.Height, out int cx, out int cy, out string pointError))
+        {
+            return (ErrText(pointError), true);
+        }
+
+        PickOutcome? pick = McpTools.PickFromFrame(frame, cx, cy, IntArg(args, "radius", 20));
+        if (pick is null)
+        {
+            return (ErrText("这块区域没有稳定的彩色像素（太暗或太灰），换个位置或放大半径"), true);
+        }
+
+        return (PickJson(pick), false);
+    }
+
+    private static string PickJson(PickOutcome pick)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = NewWriter(stream))
+        {
+            writer.WriteStartObject();
+            writer.WriteBoolean("ok", true);
+            writer.WriteNumber("width", pick.W);
+            writer.WriteNumber("height", pick.H);
+            writer.WriteStartObject("rect");
+            writer.WriteNumber("x", pick.RectX);
+            writer.WriteNumber("y", pick.RectY);
+            writer.WriteNumber("w", pick.RectW);
+            writer.WriteNumber("h", pick.RectH);
+            writer.WriteEndObject();
+            WriteNumbers(writer, "pct", pick.Pct);
+            WriteNumbers(writer, "hsv_min", pick.Sample.HsvMin);
+            WriteNumbers(writer, "hsv_max", pick.Sample.HsvMax);
+            writer.WriteNumber("min_ratio", Math.Round(pick.Sample.Ratio, 2));
+            writer.WriteNumber("ratio", Math.Round(pick.Sample.Ratio, 4));
+            writer.WriteNumber("samples", pick.Sample.Samples);
+            writer.WriteBoolean("wide", pick.Sample.IsTooWide);
+            writer.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(stream.ToArray());
+    }
+
+    private static void WriteNumbers(Utf8JsonWriter writer, string name, IReadOnlyList<double> values)
+    {
+        writer.WriteStartArray(name);
+        foreach (double value in values) { writer.WriteNumberValue(Math.Round(value, 4)); }
+        writer.WriteEndArray();
+    }
+
+    private static int IntArg(JsonElement? args, string key, int fallback)
+    {
+        if (args is not { } a || !a.TryGetProperty(key, out JsonElement v)) { return fallback; }
+        return v.ValueKind switch
+        {
+            JsonValueKind.Number when v.TryGetInt32(out int number) => number,
+            JsonValueKind.String when int.TryParse(v.GetString(), out int parsed) => parsed,
+            _ => fallback
+        };
+    }
+
+    private static bool TryPoint(JsonElement? args, int w, int h, out int cx, out int cy, out string error)
+    {
+        cx = 0;
+        cy = 0;
+        error = "";
+
+        if (Str(args, "pct") is { } pctText)
+        {
+            if (!TryPair(pctText, out double px, out double py))
+            {
+                error = "pct 需写成 x,y 两个 0~1 的小数";
+                return false;
+            }
+
+            cx = (int)Math.Round(Math.Clamp(px, 0, 1) * w);
+            cy = (int)Math.Round(Math.Clamp(py, 0, 1) * h);
+            return true;
+        }
+
+        if (Str(args, "at") is { } atText)
+        {
+            if (!TryPair(atText, out double ax, out double ay))
+            {
+                error = "at 需写成 x,y 像素坐标";
+                return false;
+            }
+
+            cx = (int)Math.Round(ax);
+            cy = (int)Math.Round(ay);
+            return true;
+        }
+
+        error = "缺少 at（像素 x,y）或 pct（0~1 的 x,y）";
+        return false;
+    }
+
+    private static bool TryPair(string text, out double x, out double y)
+    {
+        x = 0;
+        y = 0;
+        string[] parts = text.Split(',', StringSplitOptions.TrimEntries);
+        return parts.Length == 2
+            && double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out x)
+            && double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out y);
+    }
+
+    // 提名JSON字符串优先，否则从steps便捷构造，goal可选
+    private static NominationDraft? BuildDraft(JsonElement? args)
+    {
+        string? nomination = Str(args, "nomination");
+        if (!string.IsNullOrWhiteSpace(nomination))
+        {
+            return AgaJson.ParseNomination(nomination);
+        }
+
+        if (args is not { } a || !a.TryGetProperty("steps", out JsonElement steps) || steps.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        NominationDraft draft = new()
+        {
+            Goal = Str(args, "goal") ?? "",
+            Steps = []
+        };
+        int order = 1;
+        foreach (JsonElement step in steps.EnumerateArray())
+        {
+            if (step.ValueKind != JsonValueKind.Object) { continue; }
+            string name = step.TryGetProperty("name", out JsonElement n) ? n.GetString() ?? "" : "";
+            string anchor = step.TryGetProperty("anchor", out JsonElement an) ? an.GetString() ?? "" : "";
+            string verb = step.TryGetProperty("verb", out JsonElement v) ? v.GetString() ?? "" : "";
+            string loop = step.TryGetProperty("loop", out JsonElement l) ? l.GetString() ?? "" : "";
+            if (name.Length == 0 && anchor.Length == 0) { continue; }
+            draft.Steps.Add(new NominationStep
+            {
+                Order = order++,
+                Name = name.Length > 0 ? name : anchor,
+                AnchorText = anchor,
+                Verb = verb,
+                Loop = loop,
+                Confidence = NominationConfidence.High
+            });
+        }
+
+        return draft.Steps.Count > 0 ? draft : null;
+    }
+
+    private static string CompileJson(CompileOutcome outcome)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = NewWriter(stream))
+        {
+            writer.WriteStartObject();
+            writer.WriteBoolean("ok", outcome.Success);
+            if (outcome.Success)
+            {
+                writer.WriteString("path", outcome.Path ?? "");
+                GameConfig? config = outcome.Config;
+                writer.WriteNumber("elements", config?.SemanticTable.Count ?? 0);
+                writer.WriteNumber("sentinels", config?.CoordinateTable.Sentinels.Count ?? 0);
+                writer.WriteNumber("rois", config?.CoordinateTable.Rois.Count ?? 0);
+                writer.WriteNumber("loops", config?.Loop.Count ?? 0);
+            }
+            else
+            {
+                writer.WriteString("error", outcome.Errors.FirstOrDefault() ?? "编译失败");
+                if (outcome.Errors.Count > 1)
+                {
+                    writer.WriteStartArray("errors");
+                    foreach (string e in outcome.Errors) { writer.WriteStringValue(e); }
+                    writer.WriteEndArray();
+                }
+            }
+
+            writer.WriteStartArray("unresolved");
+            foreach (UnresolvedAnchor u in outcome.Unresolved)
+            {
+                writer.WriteStartObject();
+                writer.WriteNumber("order", u.Order);
+                writer.WriteString("name", u.Name);
+                writer.WriteString("anchor", u.AnchorText);
+                writer.WriteString("confidence", u.Confidence.ToString());
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
+        return Encoding.UTF8.GetString(stream.ToArray());
+    }
+
+    private static string Json(
+        int w,
+        int h,
+        List<OcrLine> lines,
+        string? snapshot,
+        string? snapshotError,
+        FrameSignal? signal,
+        PageRecognition? page)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = NewWriter(stream))
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("width", w);
+            writer.WriteNumber("height", h);
+            if (snapshot is not null) { writer.WriteString("snapshot", snapshot); }
+            if (snapshotError is not null) { writer.WriteString("snapshot_error", snapshotError); }
+            if (signal is not null)
+            {
+                writer.WriteStartObject("signal");
+                writer.WriteString("digest", signal.Digest);
+                writer.WriteNumber("distinct_colors", signal.DistinctColors);
+                writer.WriteNumber("diversity", signal.Diversity);
+                writer.WriteString("kind", FrameSignals.Classify(lines.Count, signal));
+                writer.WriteEndObject();
+            }
+            if (page is not null)
+            {
+                writer.WriteStartObject("page");
+                writer.WriteString("status", page.Status.ToString().ToLowerInvariant());
+                if (page.PageId is not null) { writer.WriteString("current_page", page.PageId); }
+                writer.WriteStartArray("candidates");
+                foreach (PageMatch candidate in page.Candidates)
+                {
+                    writer.WriteStartObject();
+                    writer.WriteString("id", candidate.PageId);
+                    writer.WriteNumber("required_hits", candidate.RequiredHits);
+                    writer.WriteNumber("required_count", candidate.RequiredCount);
+                    writer.WriteNumber("optional_hits", candidate.OptionalHits);
+                    writer.WriteNumber("optional_count", candidate.OptionalCount);
+                    writer.WriteEndObject();
+                }
+                writer.WriteEndArray();
+                writer.WriteEndObject();
+            }
+
+            writer.WriteStartArray("lines");
+            foreach (OcrLine line in lines)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("text", line.Text);
+                writer.WriteStartArray("pct");
+                writer.WriteNumberValue(Math.Round(line.Box.X / w, 4));
+                writer.WriteNumberValue(Math.Round(line.Box.Y / h, 4));
+                writer.WriteNumberValue(Math.Round(line.Box.Width / w, 4));
+                writer.WriteNumberValue(Math.Round(line.Box.Height / h, 4));
+                writer.WriteEndArray();
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
+        return Encoding.UTF8.GetString(stream.ToArray());
+    }
+
+    private static string? Str(JsonElement? args, string key)
+    {
+        if (args is not { } a || !a.TryGetProperty(key, out JsonElement v) || v.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+        return v.GetString();
+    }
+
+    // JSON布尔或字符串都认，缺省false
+    private static bool Bool(JsonElement? args, string key)
+    {
+        if (args is not { } a || !a.TryGetProperty(key, out JsonElement v)) { return false; }
+        return v.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            JsonValueKind.String => bool.TryParse(v.GetString(), out bool b) && b,
+            _ => false
+        };
+    }
+
+    private static string ErrText(string message)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = NewWriter(stream))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("error", message);
+            writer.WriteEndObject();
+        }
+        return Encoding.UTF8.GetString(stream.ToArray());
+    }
+
+    // 中文不转义，工具text保持可读
+    private static Utf8JsonWriter NewWriter(Stream s) =>
+        new(s, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+
+    private static string OkResponse(JsonElement id, Action<Utf8JsonWriter> write)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = NewWriter(stream))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("jsonrpc", "2.0");
+            writer.WritePropertyName("id");
+            id.WriteTo(writer);
+            writer.WritePropertyName("result");
+            writer.WriteStartObject();
+            write(writer);
+            writer.WriteEndObject();
+            writer.WriteEndObject();
+        }
+        return Encoding.UTF8.GetString(stream.ToArray());
+    }
+
+    private static string ErrResponse(JsonElement id, int code, string message)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = NewWriter(stream))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("jsonrpc", "2.0");
+            writer.WritePropertyName("id");
+            if (id.ValueKind == JsonValueKind.Undefined) { writer.WriteNullValue(); } else { id.WriteTo(writer); }
+            writer.WritePropertyName("error");
+            writer.WriteStartObject();
+            writer.WriteNumber("code", code);
+            writer.WriteString("message", message);
+            writer.WriteEndObject();
+            writer.WriteEndObject();
+        }
+        return Encoding.UTF8.GetString(stream.ToArray());
+    }
+}

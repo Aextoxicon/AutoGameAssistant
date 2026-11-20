@@ -17,6 +17,7 @@ namespace AutoGameAssistant.Contracts;
 [JsonSerializable(typeof(ReviewRequest))]
 [JsonSerializable(typeof(VlmProfile))]
 [JsonSerializable(typeof(NominationDraft))]
+[JsonSerializable(typeof(TaskPlan))]
 public partial class AgaJsonContext : JsonSerializerContext
 {
 }
@@ -43,10 +44,23 @@ public static class AgaJson
     }
 
     public static CompilePlan? ParsePlan(string text) =>
-        JsonSerializer.Deserialize(text, AgaJsonContext.Default.CompilePlan);
+        JsonSerializer.Deserialize(
+            PlanNormalizer.Normalize(ExtractJson(text)), AgaJsonContext.Default.CompilePlan);
+
+    // 网页模型常带围栏或前后说明，取第一个{到最后一个}再解析
+    private static string ExtractJson(string text)
+    {
+        string trimmed = text.Trim();
+        int start = trimmed.IndexOf('{');
+        int end = trimmed.LastIndexOf('}');
+        return start >= 0 && end > start ? trimmed[start..(end + 1)] : trimmed;
+    }
 
     public static NominationDraft? ParseNomination(string text) =>
         JsonSerializer.Deserialize(text, AgaJsonContext.Default.NominationDraft);
+
+    public static TaskPlan? ParseTaskPlan(string text) =>
+        JsonSerializer.Deserialize(text, AgaJsonContext.Default.TaskPlan);
 
     public static byte[] SerializeConfig(GameConfig config) =>
         JsonSerializer.SerializeToUtf8Bytes(config, AgaJsonContext.Default.GameConfig);
