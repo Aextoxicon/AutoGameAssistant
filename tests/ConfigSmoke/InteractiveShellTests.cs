@@ -323,6 +323,7 @@ public class InteractiveShellTests
         ParamDef config = Param(nominate, CliFlags.Config);
         Assert.Equal(ChoiceKind.AnyConfig, config.Choice);
         Assert.False(config.Required);
+        Assert.True(config.Confirm);
         Assert.True(Param(nominate, CliFlags.Force).IsSwitch);
     }
 

@@ -24,7 +24,8 @@ public sealed record ParamDef(
     bool EmitFlagWhenEmpty = false,
     bool IsSwitch = false,
     ChoiceKind Choice = ChoiceKind.None,
-    bool LongText = false);
+    bool LongText = false,
+    bool Confirm = false);
 
 // Fixed是无值固定开关，Params是逐项问答
 public sealed record CommandDef(
@@ -112,7 +113,7 @@ public static class CommandCatalog
             new(CliFlags.Nominate, "目标描述(支持@clip从剪贴板粘贴)", Required: true, LongText: true),
             new(CliFlags.GameId, "游戏标识(回车留空)"),
             new(CliFlags.NominateWindow, "供OCR补坐标的窗口标题(回车跳过)"),
-            new(CliFlags.Config, "基线配置(回车只出plan,选了则并入并写IR)", Choice: ChoiceKind.AnyConfig),
+            new(CliFlags.Config, "基线配置", Choice: ChoiceKind.AnyConfig, Confirm: true),
             new(CliFlags.ModelDir, "模型目录", Default: "models"),
             new(CliFlags.Port, "server端口", Default: "18081"),
             new(CliFlags.Lang, "OCR语言tag(回车用系统语言)"),
@@ -311,6 +312,7 @@ public static class InteractiveShell
         while (true)
         {
             PrintMenu();
+            FlushInput();
             Console.Write("选择(0退出,h帮助,s导出脚本): ");
             string? key = Console.ReadLine();
             if (key is null) { break; }
@@ -354,6 +356,7 @@ public static class InteractiveShell
             }
 
             Console.WriteLine("按回车返回菜单,q退出:");
+            FlushInput();
             string? cont = Console.ReadLine();
             if (cont?.Trim() is "q" or "Q" or "quit" or "exit") { break; }
         }
@@ -377,9 +380,25 @@ public static class InteractiveShell
         return answers;
     }
 
+    // 清掉缓冲里排队的按键，避免一次回车把后面几个问题连着跳过
+    private static void FlushInput()
+    {
+        try
+        {
+            while (Console.KeyAvailable) { Console.ReadKey(intercept: true); }
+        }
+        catch (InvalidOperationException)
+        {
+        }
+        catch (IOException)
+        {
+        }
+    }
+
     private static string? AskOne(ParamDef param)
     {
         string suffix = string.IsNullOrEmpty(param.Default) ? "" : $" [{param.Default}]";
+        FlushInput();
         Console.Write($"  {param.Prompt}{suffix}: ");
         string? answer = Console.ReadLine();
         if (answer is null) { return null; }
@@ -414,9 +433,28 @@ public static class InteractiveShell
 
     private static string? AskChoice(ParamDef param)
     {
+        if (param.Confirm)
+        {
+            FlushInput();
+            Console.Write($"  要{param.Prompt}吗? (y/N): ");
+            string? yes = Console.ReadLine();
+            if (!ArgAssembler.IsYes(yes?.Trim() ?? ""))
+            {
+                Console.WriteLine("  已跳过");
+                return "";
+            }
+        }
+
         IReadOnlyList<string> choices = CandidateSource.List(
             param.Choice, AppContext.BaseDirectory, Directory.GetCurrentDirectory());
         bool allowLiteral = param.Choice != ChoiceKind.Template;
+        bool mustChoose = param.Required || param.Confirm;
+
+        if (choices.Count == 0 && mustChoose)
+        {
+            Console.WriteLine($"  没有可选的{param.Prompt},已跳过");
+            return "";
+        }
 
         if (choices.Count > 0)
         {
@@ -430,19 +468,20 @@ public static class InteractiveShell
         string defaultAnswer = param.Default ?? "";
         string hint = defaultAnswer.Length > 0
             ? $"回车用{defaultAnswer}"
-            : allowLiteral ? "回车留空" : "必填";
+            : mustChoose ? "必填" : allowLiteral ? "回车留空" : "必填";
         while (true)
         {
+            FlushInput();
             Console.Write($"  序号或名称[{hint}]: ");
             string? input = Console.ReadLine();
             if (input is null) { return null; }
 
             string? resolved = ArgAssembler.ResolveChoice(
                 input, choices, defaultAnswer, allowLiteral);
-            if (resolved is not null && resolved.Length == 0 && param.Required)
+            if (resolved is not null && resolved.Length == 0 && mustChoose)
             {
-                Console.WriteLine("  必填,已取消该命令");
-                return null;
+                Console.WriteLine("  必填,请选序号或名称");
+                continue;
             }
 
             if (resolved is not null) { return resolved; }
@@ -453,6 +492,7 @@ public static class InteractiveShell
     private static void Export(IReadOnlyList<SessionCommand> history)
     {
         if (history.Count == 0) { return; }
+        FlushInput();
         Console.Write("导出本次会话为脚本? [y/N]: ");
         string? answer = Console.ReadLine();
         if (!ArgAssembler.IsYes(answer?.Trim() ?? "")) { return; }
