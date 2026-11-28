@@ -82,6 +82,9 @@ public sealed record CliOptions(
 
     // IR反哺半通用模板，留文字清坐标，产物默认落build/template.generated.json
     public string? RecoverTemplate { get; init; }
+
+    // run-plan子命令的JSON文件路径
+    public string? RunPlanPath { get; init; }
 }
 
 //Parse分派与交互菜单共用，改名只改这里
@@ -127,6 +130,7 @@ public static class CliFlags
     public const string Ask = "--ask";
     public const string Mcp = "--mcp";
     public const string RecoverTemplate = "--recover-template";
+    public const string RunPlan = "run-plan";
     public const string Init = "--init";
     public const string Name = "--name";
     public const string Force = "--force";
@@ -186,6 +190,8 @@ public static class Cli
         string? recordWindow = null;
         bool askPrompt = false;
         string? recoverTemplate = null;
+        string? runPlanPath = null;
+        bool runPlanCommand = false;
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -352,12 +358,29 @@ public static class Cli
                 case CliFlags.Check:
                     check = true;
                     break;
+                case CliFlags.RunPlan when i == 0:
+                    runPlanCommand = true;
+                    if (i + 1 < args.Length) { runPlanPath = args[++i]; }
+                    else
+                    {
+                        Console.Error.WriteLine("缺少 plan 文件: run-plan <plan.json>");
+                        runPlanPath = "";
+                    }
+                    break;
                 case CliFlags.Help:
                 case CliFlags.ShortHelp:
                     help = true;
                     break;
                 default:
-                    Console.Error.WriteLine($"未知参数: {args[i]}");
+                    if (runPlanCommand)
+                    {
+                        Console.Error.WriteLine("run-plan 只接受一个 plan JSON 文件路径");
+                        runPlanPath = "";
+                    }
+                    else
+                    {
+                        Console.Error.WriteLine($"未知参数: {args[i]}");
+                    }
                     break;
             }
         }
@@ -384,7 +407,8 @@ public static class Cli
             AskPrompt = askPrompt,
             RecordGoal = recordGoal,
             RecordWindow = recordWindow,
-            RecoverTemplate = recoverTemplate
+            RecoverTemplate = recoverTemplate,
+            RunPlanPath = runPlanPath
         };
     }
 
@@ -534,6 +558,7 @@ public static class Cli
         Console.WriteLine("  --record-window <标题> 配合--record,每一步抓这个窗口的当前画面");
         Console.WriteLine("  --ask                配合--config/--window:输出提示词+配置+屏幕OCR,整段丢给网页模型出plan");
         Console.WriteLine("  --mcp                stdio上跑MCP server,暴露observe/click/press给外部harness");
+        Console.WriteLine("  run-plan <plan.json> 执行结构化扫描plan,逐卡OCR检查锚点并输出JSON结果");
         Console.WriteLine("  --list-windows       列出当前可见窗口标题(hwnd)");
         Console.WriteLine("  -i, --interactive    向导:先选一次性提名或逐步录制,默认关闭;其余命令直接用flags");
         Console.WriteLine("  --help               显示本帮助");
@@ -546,6 +571,7 @@ public static class Cli
         Console.WriteLine("  aga --recover-template config/game.asphalt.ir.json   # IR→半通用模板候选");
         Console.WriteLine("  aga --config config/game.blank.ir.json --ticks 20 --loop start  # 跑Hypothesis产物");
         Console.WriteLine("  aga --observe \"Asphalt\" --config config/game.asphalt.ir.json --ticks 30 --out build/observe.jsonl");
+        Console.WriteLine("  aga run-plan build/daily-scan.plan.json");
         Console.WriteLine("  aga --list");
         Console.WriteLine("  aga --list-windows");
         Console.WriteLine("  aga --capture");

@@ -35,6 +35,11 @@ public static class Bootstrap
             return McpServer.Run(Console.In, Console.Out);
         }
 
+        if (options.RunPlanPath is not null)
+        {
+            return RunPlan(options.RunPlanPath);
+        }
+
         // native日志跟随trace开关，进程级设置一次，早于任何wgc_create
         try
         {
@@ -1140,6 +1145,37 @@ public static class Bootstrap
         if (frame.Bgra.Length == 0) { return (0, 0, []); }
         List<OcrLine> lines = [.. ocr.Read(frame, new OcrReadSpec(lang, 0, 0, 0, 0))];
         return (frame.Width, frame.Height, lines);
+    }
+
+    private static int RunPlan(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            Console.Error.WriteLine("缺少 plan 文件: run-plan <plan.json>");
+            return 64;
+        }
+
+        string json;
+        try
+        {
+            json = File.ReadAllText(path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"读取 plan 失败: {e.Message}");
+            return 66;
+        }
+
+        PlanCompileResult compiled = TaskPlanCompiler.Compile(json);
+        if (!compiled.Success || compiled.Plan is null)
+        {
+            Console.Error.WriteLine(compiled.Errors.FirstOrDefault() ?? "plan 编译失败");
+            return 65;
+        }
+
+        PlanRunOutcome outcome = McpTools.RunTaskPlan(compiled.Plan);
+        Console.WriteLine(McpServer.PlanRunJson(outcome));
+        return outcome.Success ? 0 : 69;
     }
 
     // 抓指定窗口一帧并做OCR，输出文本行与包围盒

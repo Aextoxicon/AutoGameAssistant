@@ -366,7 +366,7 @@ public static class McpServer
         return (PlanRunJson(outcome), !outcome.Success);
     }
 
-    private static string PlanRunJson(PlanRunOutcome outcome)
+    internal static string PlanRunJson(PlanRunOutcome outcome)
     {
         using var stream = new MemoryStream();
         using (var writer = NewWriter(stream))

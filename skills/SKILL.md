@@ -70,6 +70,7 @@ AGA 只暴露确定性工具，坐标永不跨 MCP：你只传窗口标题和锚
 - **当前编译能力**：`steps` 每一步可写 `name`/`anchor`/`verb`/`loop`。`verb` 填配置里已声明的动作 id，缺省 `confirm`。`loop` 相同的**连续**步骤归为一环；末环末锚点是终点证据，中间环末锚点触发跳下一环。不写 `loop` 时全部合成单环（兼容旧行为）。`anchor` 留空表示该步是纯动作（方向键扫描、滚轮回退这类无屏幕文字的操作），编成 `else` 分支**持续执行**该 `verb`，与同段有锚点的步骤配合：没看到锚点就一直发动作键，看到就走锚点步。一段里多个空锚点步只取第一个 `verb`。
 
 ### `aga_run_plan`
+- CLI 等价命令：`aga run-plan <plan.json>`，输出同一份 JSON 结果。
 - 参数：`plan` 对象，必填 `window`；可选 `next_key`（默认 `Right`）、`back_key`（默认 `Left`）、`claim_anchors`（默认 `["领取"]`）、`max_cards`（默认 30）、`stop_after_same`（默认 3）、`return_to_start`（默认 true）。
 - 行为：AGA 内部逐卡 observe，只检查选中卡片中心区域，记录命中锚点的卡片，按 next_key 推进；连续同卡达到阈值或达到 max_cards 后停止，可选按 back_key 回到起点。
 - 返回：`scanned`、`stopped`、`claims[{card,title,hits}]`。当前最小版**只扫描，不自动点击或领取**。

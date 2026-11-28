@@ -1,3 +1,4 @@
+using AutoGameAssistant.Core;
 using AutoGameAssistant.Core.Config;
 using AutoGameAssistant.Core.Exec.Ocr;
 
@@ -45,6 +46,20 @@ public class TaskPlanTests
         string fingerprint = TaskPlanCompiler.Fingerprint(lines, 1920, 1080);
 
         Assert.Equal("每周竞赛", fingerprint);
+    }
+
+    [Fact]
+    public void Cli_ParsesRunPlanSubcommand()
+    {
+        CliOptions options = Cli.Parse(["run-plan", "build/daily-scan.plan.json"]);
+
+        Assert.Equal("build/daily-scan.plan.json", options.RunPlanPath);
+    }
+
+    [Fact]
+    public void Bootstrap_RunPlanMissingFile_ReturnsError()
+    {
+        Assert.Equal(66, Bootstrap.Run(["run-plan", "/no/such/plan.json"]));
     }
 
     private static OcrLine Line(string text, double x, double y) =>
