@@ -17,7 +17,8 @@
     <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
     <CppWinRTEnabled>true</CppWinRTEnabled>
     <VCTargetsPath>$(VsInstallRoot)\MSBuild\Microsoft\VC\v180\</VCTargetsPath>
-    <CppWinRTPath>C:\Users\Lwh20\.nuget\packages\microsoft.windows.cppwinrt\2.0.240111.5\bin\</CppWinRTPath>
+    <CppWinRTPath Condition="'$(NuGetPackageRoot)' != ''">$(NuGetPackageRoot)microsoft.windows.cppwinrt\2.0.240111.5\bin\</CppWinRTPath>
+    <CppWinRTPath Condition="'$(NuGetPackageRoot)' == ''">$(UserProfile)\.nuget\packages\microsoft.windows.cppwinrt\2.0.240111.5\bin\</CppWinRTPath>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
   <PropertyGroup Label="Configuration">

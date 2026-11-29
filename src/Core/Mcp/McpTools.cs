@@ -352,10 +352,15 @@ public static class McpTools
             return false;
         }
 
-        if (!injector.Send(vk, 20, 1))
+        int count = Math.Max(1, times);
+        for (int i = 0; i < count; i++)
         {
-            error = "SendInput按键失败";
-            return false;
+            if (!injector.Send(vk, 20, 1))
+            {
+                error = "SendInput按键失败";
+                return false;
+            }
+            if (i + 1 < count) { Thread.Sleep(80); }
         }
 
         return true;

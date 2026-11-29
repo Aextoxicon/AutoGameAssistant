@@ -224,6 +224,18 @@ public class McpTests
     }
 
     [Fact]
+    public void PressKey_TimesRepeatsNormalKey()
+    {
+        var injector = new McpInjector();
+        bool ok = McpTools.PressKey(new IntPtr(1), "Space", null, injector, 2, out string err);
+
+        Assert.True(ok);
+        Assert.Equal("", err);
+        Assert.Equal(2, injector.SendCount);
+        Assert.Equal(0x20, injector.LastVk);
+    }
+
+    [Fact]
     public void PressKey_FailsOnUnparseableKey()
     {
         var keyMap = new Dictionary<string, string> { ["confirm"] = "XX" };
@@ -294,6 +306,7 @@ public class McpTests
         Assert.Contains("times", response);
         Assert.Contains("aga_pick", response);
         Assert.Contains("aga_run_plan", response);
+        Assert.Contains("global_keys", response);
         Assert.Contains("start_steps", response);
         Assert.Contains("identity_pct", response);
     }
@@ -624,10 +637,12 @@ public class McpTests
         public bool Available => true;
         public (int X, int Y)? LastClick { get; private set; }
         public int? LastVk { get; private set; }
+        public int SendCount { get; private set; }
         public (int Delta, int Times)? LastScroll { get; private set; }
         public bool Send(int vk, int holdMs, int burst)
         {
             LastVk = vk;
+            SendCount++;
             return Accept;
         }
 

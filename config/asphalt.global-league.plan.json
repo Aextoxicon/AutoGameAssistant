@@ -1,0 +1,47 @@
+{
+  "window": "Asphalt",
+  "pages": {
+    "league": {
+      "anchors": ["全球联赛2025", "做好准备", "排行榜", "GOLD"],
+      "identity_pct": [0.06, 0.34, 0.36, 0.13]
+    },
+    "car_select": {
+      "anchors": ["图纸", "免费试驾", "LAMBORGHINI", "返回"],
+      "identity_pct": [0.3, 0.27, 0.45, 0.1]
+    },
+    "car_detail": {
+      "anchors": ["性能分", "适用联赛", "最大速度", "开始", "TOUCHDRIVE"],
+      "identity_pct": [0.7, 0.12, 0.28, 0.15]
+    },
+    "race": {
+      "anchors": ["TOUCHDRIVE", "路程", "KM/H", "排名"],
+      "identity_pct": [0.05, 0.04, 0.25, 0.13]
+    },
+    "results": {
+      "anchors": ["获胜者！", "你的排名", "继续"],
+      "identity_pct": [0.08, 0.7, 0.82, 0.2]
+    },
+    "rewards": {
+      "anchors": ["比赛奖励", "已完成比赛", "继续", "观看广告", "错失机会"],
+      "identity_pct": [0.08, 0.06, 0.9, 0.1]
+    }
+  },
+  "global_keys": [
+    { "anchors": ["连接失败"], "key": "Escape", "cooldown_ms": 5000 }
+  ],
+  "start_steps": [
+    { "action": "wait", "wait_ms": 800, "expect": "league" },
+    { "action": "click", "anchor": "做好准备", "expect": "car_select", "wait_ms": 1500 },
+    { "action": "click_at", "at_pct": [0.632, 0.148], "wait_ms": 1500 },
+    { "action": "click", "anchor": "免费试驾", "expect": "car_detail", "wait_ms": 1200 },
+    { "action": "stop_if", "anchor": "跳过" },
+    { "action": "click", "anchor": "开始", "wait_ms": 1000 },
+    { "action": "wait", "wait_ms": 1000, "timeout_ms": 60000, "expect": "race" },
+    { "action": "press", "key": "Space", "double_press": true, "press_gap_ms": 500,
+      "interval_ms": 600, "timeout_ms": 240000, "expect": "results" },
+    { "action": "click", "anchor": "继续", "expect": "rewards", "wait_ms": 1000 },
+    { "action": "click", "anchor": "继续", "wait_ms": 1500 },
+    { "action": "click", "anchor": "错失机会", "optional": true, "wait_ms": 5000 },
+    { "action": "wait", "wait_ms": 1000, "timeout_ms": 15000, "expect": "league" }
+  ]
+}

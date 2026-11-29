@@ -73,7 +73,7 @@ AGA 只暴露确定性工具，坐标永不跨 MCP：你只传窗口标题和锚
 - CLI 等价命令：`aga run-plan <plan.json>`，输出同一份 JSON 结果。
 - 通用页面动作协议：plan 含 `pages`、`start_steps`、`loop`；动作支持 `click`/`click_any`/`press`/`back`/`next`/`wait`，页面用锚点识别，循环按 `identity_pct` 区分列表项。Asphalt 专用配置放 `config/asphalt.daily-reward.plan.json` 与 `config/asphalt.daily-scan.plan.json`，不再放 build 临时目录。
 - `pages`：页面 id → 锚点列表与可选 `identity_pct`；`start_steps` 是进入循环前的动作；`loop` 指定列表页、`next_key`/`back_key`、最大迭代与每项动作。
-- 动作步骤：`click` 单锚点，`click_any` 多锚点，`press`/`next` 按键，`back` 返回，`wait` 等待；`optional=true` 表示锚点不存在时跳过，`expect` 表示动作后必须确认的目标页。
+- 动作步骤：`click` 单锚点，`click_any` 多锚点，`click_at` 按 `at_pct` 坐标点击，`press`/`next` 按键，`back` 返回，`wait` 等待，`stop_if` 在 `anchor` 或 `anchors` 命中时正常终止 plan/loop；`optional=true` 表示锚点不存在时跳过，`expect` 表示动作后必须确认的目标页。
 - 返回：`iterations`、`stopped`、`items[{iteration,title,status}]`；失败时带 `error`。
 - 适用：固定卡片列表扫描与每日赛事领奖；遇到稀缺资源奖励仍需先问用户。
 

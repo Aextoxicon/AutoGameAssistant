@@ -15,13 +15,14 @@
 - `dist/aga.exe` 已构建（`build-aot.bat`），且同目录有 `wgc_capture.dll`。
 - **exe 必须放在工作区之外**（现装到 `%LOCALAPPDATA%\AGA\bin`）：工作区内的 exe 被 DSH 沙箱以受限令牌启动，`IGraphicsCaptureItemInterop::CreateForWindow` 返回 `0x80070005`，所有工具都会报「窗口未找到或捕获/OCR不可用」。同一个 exe 复制到 `%TEMP%` 或 `%LOCALAPPDATA%` 立刻恢复正常，与 cwd、AOT 无关。
 - 目标游戏窗口可见、未最小化（WGC 依赖 DWM 合成）。
+- 设置环境变量 `AGA_REPO` 为 AutoGameAssistant 仓库根目录，例如 `setx AGA_REPO C:\path\to\AutoGameAssistant`；`cwd: '%AGA_REPO%'` 用它解析相对配置路径。
 - 坐标不跨 MCP：harness 只传锚点文字与窗口标题。
 
 升级二进制：`build-aot.bat` 后把 `dist\aga.exe` 与 `dist\wgc_capture.dll` 拷到 `%LOCALAPPDATA%\AGA\bin`，再重载本插件。
 
 ## 配置
 
-`cordis.patch.yml` 插入一行 `@deepseek-ai/dsh-mcp-client`：`serverName: aga`、`transport: stdio`、`command` 指向 `dist/aga.exe`、`args: ['--mcp']`、`cwd` 为仓库根（工具里的相对配置路径按它解析）。
+`cordis.patch.yml` 插入一行 `@deepseek-ai/dsh-mcp-client`：`serverName: aga`、`transport: stdio`、`command` 为 `%LOCALAPPDATA%\AGA\bin\aga.exe`、`args: ['--mcp']`、`cwd` 为 `%AGA_REPO%`（工具里的相对配置路径按它解析）。
 
 ## 出问题先看
 

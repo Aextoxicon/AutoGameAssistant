@@ -43,6 +43,7 @@ native/**/[Rr]elease/
 /models/*.exe
 
 /TODO.md
+/line.ps1
 /.idea/
 /dep.md
 /AGA_MAP.md

@@ -16,17 +16,23 @@ public sealed record PageActionResult(
 
 public sealed class PageActionExecutor
 {
+    private GlobalClickTracker? _globals;
+    private GlobalKeyTracker? _globalKeys;
+
     public PageActionResult Run(PageActionPlan plan)
     {
+        _globals = new GlobalClickTracker(plan.GlobalClicks.Count);
+        _globalKeys = new GlobalKeyTracker(plan.GlobalKeys.Count);
         IntPtr hwnd = WindowFinder.FindByTitleSubstring(plan.Window);
         if (hwnd == IntPtr.Zero) { return new PageActionResult(false, 0, [], "window_not_found", "窗口未找到"); }
         if (!WindowFinder.TryActivate(hwnd)) { return new PageActionResult(false, 0, [], "focus_failed", "窗口切不到前台"); }
 
         var injector = new Win32KeyInjector();
-        if (!RunSteps(plan, plan.StartSteps, hwnd, injector, out string error))
+        if (!RunSteps(plan, plan.StartSteps, hwnd, injector, out bool stop, out string error))
         {
             return new PageActionResult(false, 0, [], "start_failed", error);
         }
+        if (stop) { return new PageActionResult(true, 0, [], "stopped_by_anchor"); }
         if (plan.Loop is null) { return new PageActionResult(true, 0, [], "completed"); }
 
         List<PageActionItem> items = [];
@@ -38,12 +44,17 @@ public sealed class PageActionExecutor
         int iterations = 0;
         for (int i = 1; i <= plan.Loop.MaxIterations; i++)
         {
-            if (!WaitForPage(plan, plan.Loop.Page, out error))
+            if (!WaitForPage(plan, hwnd, injector, plan.Loop.Page, out error))
             {
                 return new PageActionResult(false, iterations, items, "page_lost", error);
             }
             ObserveOutcome? obs = McpTools.ObserveWindow(plan.Window, null);
             if (obs is null) { return new PageActionResult(false, iterations, items, "capture_failed", "捕获或OCR不可用"); }
+            if (ApplyGlobals(plan, hwnd, injector, obs))
+            {
+                obs = McpTools.ObserveWindow(plan.Window, null);
+                if (obs is null) { return new PageActionResult(false, iterations, items, "capture_failed", "捕获或OCR不可用"); }
+            }
             iterations++;
             string fingerprint = Fingerprint(plan, plan.Loop.Page, obs.Lines, obs.W, obs.H);
             if (first.Length == 0) { first = fingerprint; }
@@ -61,10 +72,16 @@ public sealed class PageActionExecutor
             if (visited.Add(fingerprint))
             {
                 newSinceWrap++;
-                if (!RunSteps(plan, plan.Loop.Steps, hwnd, injector, out error))
+                stop = false;
+                if (!RunSteps(plan, plan.Loop.Steps, hwnd, injector, out stop, out error))
                 {
                     items.Add(new PageActionItem(i, fingerprint, "failed"));
                     return new PageActionResult(false, iterations, items, "step_failed", error);
+                }
+                if (stop)
+                {
+                    items.Add(new PageActionItem(i, fingerprint, "stopped"));
+                    return new PageActionResult(true, iterations, items, "stopped_by_anchor");
                 }
                 items.Add(new PageActionItem(i, fingerprint, "completed"));
             }
@@ -83,42 +100,124 @@ public sealed class PageActionExecutor
         return new PageActionResult(true, iterations, items, stopped);
     }
 
-    private static bool RunSteps(
+    private bool RunSteps(
         PageActionPlan plan,
         IReadOnlyList<PageActionStep> steps,
         IntPtr hwnd,
         IKeyInjector injector,
+        out bool stop,
         out string error)
     {
         error = "";
+        stop = false;
         foreach (PageActionStep step in steps)
         {
-            if (!RunStep(plan, step, hwnd, injector, out error)) { return false; }
+            if (!RunStep(plan, step, hwnd, injector, out stop, out error)) { return false; }
+            if (stop) { return true; }
         }
         return true;
     }
 
-    private static bool RunStep(
+    internal static bool StopIfHit(IReadOnlyList<OcrLine> lines, PageActionStep step)
+    {
+        IEnumerable<string> targets = step.Anchors.Count > 0
+            ? step.Anchors
+            : step.Anchor is not null ? [step.Anchor] : [];
+        return targets.Any(target => lines.Any(line =>
+            TextNormalizer.Fold(line.Text).Contains(TextNormalizer.Fold(target), StringComparison.Ordinal)));
+    }
+
+    private static bool PressTimes(
+        IntPtr hwnd,
+        string key,
+        IKeyInjector injector,
+        int times,
+        int gapMs,
+        out string error)
+    {
+        error = "";
+        for (int i = 0; i < times; i++)
+        {
+            if (!McpTools.PressKey(hwnd, key, null, injector, 1, out error)) { return false; }
+            if (i + 1 < times) { Thread.Sleep(Math.Clamp(gapMs, 0, 10000)); }
+        }
+        return true;
+    }
+
+    private bool RunStep(
         PageActionPlan plan,
         PageActionStep step,
         IntPtr hwnd,
         IKeyInjector injector,
+        out bool stop,
         out string error)
     {
         error = "";
+        stop = false;
+        ObserveOutcome? obs = null;
+        if (plan.GlobalClicks.Count > 0 || plan.GlobalKeys.Count > 0)
+        {
+            obs = McpTools.ObserveWindow(plan.Window, null);
+            if (obs is null) { error = "捕获失败"; return false; }
+            if (ApplyGlobals(plan, hwnd, injector, obs)) { obs = McpTools.ObserveWindow(plan.Window, null); }
+        }
         if (step.SkipIfPage is not null)
         {
-            ObserveOutcome? current = McpTools.ObserveWindow(plan.Window, null);
-            if (current is not null && Recognize(plan, current.Lines) == step.SkipIfPage) { return true; }
+            obs ??= McpTools.ObserveWindow(plan.Window, null);
+            if (obs is not null && Recognize(plan, obs.Lines) == step.SkipIfPage) { return true; }
+        }
+        if (step.Action == "stop_if")
+        {
+            obs ??= McpTools.ObserveWindow(plan.Window, null);
+            if (obs is null) { error = "捕获失败"; return false; }
+            stop = StopIfHit(obs.Lines, step);
+            return true;
         }
         if (step.Action == "wait")
         {
-            Thread.Sleep(Math.Clamp(step.WaitMs, 0, 10000));
+            SleepWithGlobals(plan, hwnd, injector, step.WaitMs);
+            if (step.Expect is not null
+                && !WaitForPage(plan, hwnd, injector, step.Expect, out error, step.TimeoutMs > 0 ? step.TimeoutMs : 6000))
+            {
+                return false;
+            }
             return true;
         }
         if (step.Action == "press" || step.Action == "next")
         {
-            if (!McpTools.PressKey(hwnd, step.Key!, null, injector, Math.Max(1, step.Times), out error)) { return false; }
+            int times = step.DoublePress ? 2 : Math.Max(1, step.Times);
+            if (step.IntervalMs > 0)
+            {
+                long deadline = Environment.TickCount64 + Math.Clamp(step.TimeoutMs > 0 ? step.TimeoutMs : 60000, 0, 600000);
+                bool reached = false;
+                while (Environment.TickCount64 < deadline)
+                {
+                    ObserveOutcome? current = McpTools.ObserveWindow(plan.Window, null);
+                    if (current is not null)
+                    {
+                        if (ApplyGlobals(plan, hwnd, injector, current)) { current = McpTools.ObserveWindow(plan.Window, null); }
+                        if (current is not null && Recognize(plan, current.Lines) == step.Expect) { reached = true; break; }
+                    }
+                    if (!PressTimes(hwnd, step.Key!, injector, times, step.PressGapMs, out error)) { return false; }
+                    Thread.Sleep(Math.Clamp(step.IntervalMs, 1, 10000));
+                }
+                if (!reached) { reached = IsPage(plan, step.Expect); }
+                if (!reached)
+                {
+                    error = $"未进入页面: {step.Expect}";
+                    return false;
+                }
+                SleepWithGlobals(plan, hwnd, injector, step.WaitMs);
+                return true;
+            }
+            if (!PressTimes(hwnd, step.Key!, injector, times, step.PressGapMs, out error)) { return false; }
+        }
+        else if (step.Action == "click_at")
+        {
+            if (!McpTools.ClickAt(hwnd, step.AtPct![0], step.AtPct[1], new Win32FocusProbe(), injector, out _, out _, out error))
+            {
+                return false;
+            }
         }
         else if (step.Action == "back")
         {
@@ -158,8 +257,12 @@ public sealed class PageActionExecutor
             }
         }
 
-        if (step.Expect is not null && !WaitForPage(plan, step.Expect, out error)) { return false; }
-        Thread.Sleep(Math.Clamp(step.WaitMs, 0, 10000));
+        if (step.Expect is not null
+            && !WaitForPage(plan, hwnd, injector, step.Expect, out error, step.TimeoutMs > 0 ? step.TimeoutMs : 6000))
+        {
+            return false;
+        }
+        SleepWithGlobals(plan, hwnd, injector, step.WaitMs);
         return true;
     }
 
@@ -172,40 +275,66 @@ public sealed class PageActionExecutor
         out string error)
     {
         error = "";
-        ObserveOutcome? obs = McpTools.ObserveWindow(window, null);
-        if (obs is null) { error = "捕获失败"; return false; }
-        if (McpTools.AnchorPct(obs.Lines, anchor, obs.W, obs.H) is { } pct)
+        for (int attempt = 0; attempt < 3; attempt++)
         {
-            return McpTools.ClickAt(hwnd, pct.Cx, pct.Cy, new Win32FocusProbe(), injector, out _, out _, out error);
+            if (attempt > 0) { Thread.Sleep(300); }
+            ObserveOutcome? obs = McpTools.ObserveWindow(window, null);
+            if (obs is null) { error = "捕获失败"; continue; }
+            if (McpTools.AnchorPct(obs.Lines, anchor, obs.W, obs.H) is { } pct)
+            {
+                return McpTools.ClickAt(hwnd, pct.Cx, pct.Cy, new Win32FocusProbe(), injector, out _, out _, out error);
+            }
+            string target = TextNormalizer.Fold(anchor);
+            List<OcrLine> hits = [.. obs.Lines.Where(x => TextNormalizer.Fold(x.Text).Contains(target, StringComparison.Ordinal))];
+            if (selection == "center")
+            {
+                hits = [.. hits.Where(x => x.Box.CenterX / obs.W is >= 0.42 and <= 0.58)];
+            }
+            OcrLine? hit = selection == "first" ? hits.FirstOrDefault() : hits.Count == 1 ? hits[0] : null;
+            if (hit is not null)
+            {
+                double cx = hit.Value.Box.CenterX / obs.W;
+                double cy = hit.Value.Box.CenterY / obs.H;
+                return McpTools.ClickAt(hwnd, cx, cy, new Win32FocusProbe(), injector, out _, out _, out error);
+            }
+            error = $"未找到锚点: {anchor}";
         }
-
-        string target = TextNormalizer.Fold(anchor);
-        List<OcrLine> hits = [.. obs.Lines.Where(x => TextNormalizer.Fold(x.Text).Contains(target, StringComparison.Ordinal))];
-        if (selection == "center")
-        {
-            hits = [.. hits.Where(x => x.Box.CenterX / obs.W is >= 0.42 and <= 0.58)];
-        }
-        OcrLine? hit = selection == "first" ? hits.FirstOrDefault() : hits.Count == 1 ? hits[0] : null;
-        if (hit is null) { return false; }
-        double cx = hit.Value.Box.CenterX / obs.W;
-        double cy = hit.Value.Box.CenterY / obs.H;
-        return McpTools.ClickAt(hwnd, cx, cy, new Win32FocusProbe(), injector, out _, out _, out error);
+        return false;
     }
 
-    private static bool WaitForPage(PageActionPlan plan, string pageId, out string error)
+    private static bool IsPage(PageActionPlan plan, string? pageId)
+    {
+        if (pageId is null) { return false; }
+        ObserveOutcome? obs = McpTools.ObserveWindow(plan.Window, null);
+        return obs is not null && Recognize(plan, obs.Lines) == pageId;
+    }
+
+    private bool WaitForPage(
+        PageActionPlan plan,
+        IntPtr hwnd,
+        IKeyInjector injector,
+        string pageId,
+        out string error,
+        int timeoutMs = 6000)
     {
         error = "";
-        for (int i = 0; i < 20; i++)
+        long deadline = Environment.TickCount64 + Math.Clamp(timeoutMs, 0, 600000);
+        do
         {
             ObserveOutcome? obs = McpTools.ObserveWindow(plan.Window, null);
-            if (obs is not null && Recognize(plan, obs.Lines) == pageId) { return true; }
+            if (obs is not null)
+            {
+                if (ApplyGlobals(plan, hwnd, injector, obs)) { obs = McpTools.ObserveWindow(plan.Window, null); }
+                if (obs is not null && Recognize(plan, obs.Lines) == pageId) { return true; }
+            }
             Thread.Sleep(300);
         }
+        while (Environment.TickCount64 < deadline);
         error = $"未进入页面: {pageId}";
         return false;
     }
 
-    private static string? Recognize(PageActionPlan plan, IReadOnlyList<OcrLine> lines)
+    internal static string? Recognize(PageActionPlan plan, IReadOnlyList<OcrLine> lines)
     {
         string? best = null;
         int bestScore = 0;
@@ -240,7 +369,7 @@ public sealed class PageActionExecutor
         return TextNormalizer.Fold(string.Concat(source.Select(x => x.Text)));
     }
 
-    private static bool ReturnToStart(
+    private bool ReturnToStart(
         PageActionPlan plan,
         IntPtr hwnd,
         IKeyInjector injector,
@@ -252,11 +381,127 @@ public sealed class PageActionExecutor
         for (int i = 0; i < 100; i++)
         {
             ObserveOutcome? obs = McpTools.ObserveWindow(plan.Window, null);
-            if (obs is not null && Fingerprint(plan, plan.Loop.Page, obs.Lines, obs.W, obs.H) == first) { return true; }
+            if (obs is not null)
+            {
+                if (ApplyGlobals(plan, hwnd, injector, obs)) { obs = McpTools.ObserveWindow(plan.Window, null); }
+                if (obs is not null && Fingerprint(plan, plan.Loop.Page, obs.Lines, obs.W, obs.H) == first) { return true; }
+            }
             if (!McpTools.PressKey(hwnd, plan.Loop.BackKey, null, injector, 1, out error)) { return false; }
             Thread.Sleep(150);
         }
         error = "无法回到起始项";
         return false;
+    }
+
+    private bool ApplyGlobals(PageActionPlan plan, IntPtr hwnd, IKeyInjector injector, ObserveOutcome? obs)
+    {
+        if ((_globals is null || plan.GlobalClicks.Count == 0)
+            && (_globalKeys is null || plan.GlobalKeys.Count == 0)) { return false; }
+        obs ??= McpTools.ObserveWindow(plan.Window, null);
+        if (obs is null) { return false; }
+        bool clicked = _globals is not null && plan.GlobalClicks.Count > 0
+            && _globals.Apply(plan, hwnd, injector, obs);
+        bool keyed = _globalKeys is not null && plan.GlobalKeys.Count > 0
+            && _globalKeys.Apply(plan, hwnd, injector, obs);
+        return clicked || keyed;
+    }
+
+    private void SleepWithGlobals(PageActionPlan plan, IntPtr hwnd, IKeyInjector injector, int ms)
+    {
+        int remaining = Math.Clamp(ms, 0, 10000);
+        if (remaining <= 0) { return; }
+        if ((_globals is null || plan.GlobalClicks.Count == 0)
+            && (_globalKeys is null || plan.GlobalKeys.Count == 0)) { Thread.Sleep(remaining); return; }
+        while (remaining > 0)
+        {
+            int chunk = Math.Min(500, remaining);
+            Thread.Sleep(chunk);
+            remaining -= chunk;
+            ApplyGlobals(plan, hwnd, injector, null);
+        }
+    }
+}
+
+internal sealed class GlobalClickTracker
+{
+    private readonly long[] _lastClickAt;
+    private readonly IFocusProbe _probe;
+
+    public GlobalClickTracker(int count, IFocusProbe? probe = null)
+    {
+        _lastClickAt = new long[count];
+        _probe = probe ?? new Win32FocusProbe();
+    }
+
+    public bool Apply(PageActionPlan plan, IntPtr hwnd, IKeyInjector injector, ObserveOutcome obs)
+    {
+        if (plan.GlobalClicks.Count == 0 || obs.W <= 0 || obs.H <= 0) { return false; }
+        string? page = PageActionExecutor.Recognize(plan, obs.Lines);
+        bool clicked = false;
+        for (int i = 0; i < plan.GlobalClicks.Count; i++)
+        {
+            GlobalClickRule rule = plan.GlobalClicks[i];
+            if (rule.Anchors.Count == 0) { continue; }
+            if (page is not null && rule.ExcludePages.Contains(page, StringComparer.Ordinal)) { continue; }
+            if (Environment.TickCount64 - _lastClickAt[i] < Math.Clamp(rule.CooldownMs, 0, 600000)) { continue; }
+            IReadOnlyList<OcrLine> lines = InRegion(obs.Lines, obs.W, obs.H, rule.RegionPct);
+            foreach (string anchor in rule.Anchors)
+            {
+                if (McpTools.AnchorPct(lines, anchor, obs.W, obs.H) is not { } pct) { continue; }
+                if (!McpTools.ClickAt(hwnd, pct.Cx, pct.Cy, _probe, injector, out _, out _, out _)) { continue; }
+                _lastClickAt[i] = Environment.TickCount64;
+                clicked = true;
+                break;
+            }
+        }
+        return clicked;
+    }
+
+    // 把区域外的行滤掉，再走AnchorPct原有匹配逻辑
+    internal static IReadOnlyList<OcrLine> InRegion(
+        IReadOnlyList<OcrLine> lines,
+        int width,
+        int height,
+        double[]? region)
+    {
+        if (region is not { Length: 4 } r || width <= 0 || height <= 0) { return lines; }
+        double x = r[0], y = r[1], w = r[2], h = r[3];
+        return [.. lines.Where(line =>
+        {
+            double cx = line.Box.CenterX / width;
+            double cy = line.Box.CenterY / height;
+            return cx >= x && cx <= x + w && cy >= y && cy <= y + h;
+        })];
+    }
+}
+
+internal sealed class GlobalKeyTracker
+{
+    private readonly long[] _lastAt;
+
+    public GlobalKeyTracker(int count)
+    {
+        _lastAt = new long[count];
+    }
+
+    public bool Apply(PageActionPlan plan, IntPtr hwnd, IKeyInjector injector, ObserveOutcome obs)
+    {
+        if (plan.GlobalKeys.Count == 0) { return false; }
+        string? page = PageActionExecutor.Recognize(plan, obs.Lines);
+        bool fired = false;
+        for (int i = 0; i < plan.GlobalKeys.Count; i++)
+        {
+            GlobalKeyRule rule = plan.GlobalKeys[i];
+            if (rule.Anchors.Count == 0 || string.IsNullOrWhiteSpace(rule.Key)) { continue; }
+            if (page is not null && rule.ExcludePages.Contains(page, StringComparer.Ordinal)) { continue; }
+            if (Environment.TickCount64 - _lastAt[i] < Math.Clamp(rule.CooldownMs, 0, 600000)) { continue; }
+            bool hit = rule.Anchors.Any(anchor => obs.Lines.Any(line =>
+                TextNormalizer.Fold(line.Text).Contains(TextNormalizer.Fold(anchor), StringComparison.Ordinal)));
+            if (!hit) { continue; }
+            if (!McpTools.PressKey(hwnd, rule.Key, null, injector, 1, out _)) { continue; }
+            _lastAt[i] = Environment.TickCount64;
+            fired = true;
+        }
+        return fired;
     }
 }
