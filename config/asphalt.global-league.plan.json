@@ -27,7 +27,9 @@
     }
   },
   "global_keys": [
-    { "anchors": ["连接失败"], "key": "Escape", "cooldown_ms": 5000 }
+    { "anchors": ["连接失败"], "key": "Escape", "cooldown_ms": 5000 },
+    { "anchors": ["通行证"], "key": "Escape", "cooldown_ms": 10000,
+      "region_pct": [0.2, 0.2, 0.6, 0.6] }
   ],
   "start_steps": [
     { "action": "wait", "wait_ms": 800, "expect": "league" },

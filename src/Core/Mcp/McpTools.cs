@@ -95,62 +95,16 @@ public static class McpTools
     }
 
     // 抓窗口一帧给取色/截图用，等不到帧返回default
-    public static RoiFrame CaptureFrame(string title)
-    {
-        IntPtr hwnd = WindowFinder.FindByTitleSubstring(title);
-        if (hwnd == IntPtr.Zero) { return default; }
-
-        using var capture = new WgcCaptureBackend(hwnd);
-        if (!capture.Available) { return default; }
-
-        RoiFrame frame = default;
-        for (int i = 0; i < 50; i++)
-        {
-            Thread.Sleep(20);
-            frame = capture.ReadRoi("screen", i);
-            if (frame.Bgra.Length > 0) { break; }
-        }
-
-        return frame;
-    }
+    public static RoiFrame CaptureFrame(string title) => WindowObservationService.CaptureFrame(title);
 
     // 窗口标题→整帧OCR行(text+pct)，可选存BMP原图，失败返回null
     public static ObserveOutcome? ObserveWindow(
         string title,
         string? lang,
         string? snapshotPath = null,
-        GameConfig? config = null)
-    {
-        RoiFrame frame = CaptureFrame(title);
-        if (frame.Bgra.Length == 0) { return null; }
-
-        IOcrSource ocr = OcrSourceFactory.Create(config);
-        if (!ocr.Available) { return null; }
-
-        string? snapshot = null;
-        string? snapshotError = null;
-        if (!string.IsNullOrWhiteSpace(snapshotPath))
-        {
-            try
-            {
-                string? dir = Path.GetDirectoryName(Path.GetFullPath(snapshotPath));
-                if (!string.IsNullOrEmpty(dir)) { Directory.CreateDirectory(dir); }
-                FrameImage.SaveBmp(snapshotPath, frame);
-                snapshot = snapshotPath;
-            }
-            catch (Exception ex)
-            {
-                snapshotError = ex.Message;
-            }
-        }
-
-        List<OcrLine> lines = [.. ocr.Read(frame, new OcrReadSpec(lang, 0, 0, 0, 0))];
-        PageRecognition? page = config is null || config.Pages.Count == 0
-            ? null
-            : PageMatcher.Match(lines, config.Pages, config.CoordinateTable, frame.Width, frame.Height);
-        return new ObserveOutcome(
-            frame.Width, frame.Height, lines, snapshot, snapshotError, FrameSignals.Analyze(frame), page);
-    }
+        GameConfig? config = null,
+        bool forceRefresh = false) =>
+        WindowObservationService.ObserveWindow(title, lang, snapshotPath, config, forceRefresh);
 
     // 帧内一块方形区域取色，返回可粘贴的哨兵片段，供harness指认颜色锚点
     public static PickOutcome? PickFromFrame(RoiFrame frame, int centerX, int centerY, int radius)
@@ -296,6 +250,7 @@ public static class McpTools
             return false;
         }
 
+        WindowObservationService.Invalidate(hwnd);
         return true;
     }
 
@@ -330,7 +285,6 @@ public static class McpTools
         out string error)
     {
         error = "";
-        _ = hwnd;
 
         string key = keyMap is not null && keyMap.TryGetValue(verb, out string? mapped)
             ? mapped
@@ -343,6 +297,7 @@ public static class McpTools
                 return false;
             }
 
+            WindowObservationService.Invalidate(hwnd);
             return true;
         }
 
@@ -357,12 +312,14 @@ public static class McpTools
         {
             if (!injector.Send(vk, 20, 1))
             {
+                WindowObservationService.Invalidate(hwnd);
                 error = "SendInput按键失败";
                 return false;
             }
             if (i + 1 < count) { Thread.Sleep(80); }
         }
 
+        WindowObservationService.Invalidate(hwnd);
         return true;
     }
 }

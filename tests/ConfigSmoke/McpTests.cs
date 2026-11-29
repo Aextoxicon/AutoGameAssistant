@@ -299,6 +299,7 @@ public class McpTests
         string response = McpServer.Handle("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}");
         Assert.Contains("aga_observe", response);
         Assert.Contains("snapshot", response);
+        Assert.Contains("force_refresh", response);
         Assert.Contains("current_page", response);
         Assert.Contains("aga_click", response);
         Assert.Contains("aga_press", response);

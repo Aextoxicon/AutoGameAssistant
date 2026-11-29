@@ -16,6 +16,7 @@ public sealed class GlobalKeyRule
     public string Key { get; set; } = "";
     public int CooldownMs { get; set; } = 2000;
     public List<string> ExcludePages { get; set; } = [];
+    public double[]? RegionPct { get; set; }
 }
 
 public sealed class GlobalClickRule
@@ -43,6 +44,7 @@ public sealed class PageActionLoop
     public string BackKey { get; set; } = "Left";
     public bool ReturnToStart { get; set; } = true;
     public List<PageActionStep> Steps { get; set; } = [];
+    public List<PageActionStep> AdvanceSteps { get; set; } = [];
 }
 
 public sealed class PageActionStep
@@ -63,6 +65,7 @@ public sealed class PageActionStep
     public bool Optional { get; set; }
     public string? Expect { get; set; }
     public string? SkipIfPage { get; set; }
+    public string? ReturnPage { get; set; }
     public string Selection { get; set; } = "unique";
     public int WaitMs { get; set; }
     public double[]? BackPct { get; set; }

@@ -35,7 +35,7 @@ AGA 只暴露确定性工具，坐标永不跨 MCP：你只传窗口标题和锚
 ## 二、六工具用法与边界
 
 ### `aga_observe`
-- 参数：`window`（窗口标题子串，必填）、`lang`（可选）、`snapshot`（可选，把整帧原图存成 BMP 的路径）、`settle_ms`（可选，抓帧前等待毫秒，0~10000）、`config`（可选，含 `pages` 签名的配置文件路径）。OCR 默认使用纯 C# SimdPaddleOCR，显式配置 `coordinate_table.ocr.engine=winocr` 才切回系统 OCR。
+- 参数：`window`（窗口标题子串，必填）、`lang`（可选）、`snapshot`（可选，把整帧原图存成 BMP 的路径）、`settle_ms`（可选，抓帧前等待毫秒，0~10000）、`force_refresh`（可选，忽略 OCR 缓存强制重识别）、`config`（可选，含 `pages` 签名的配置文件路径）。OCR 默认使用纯 C# SimdPaddleOCR，显式配置 `coordinate_table.ocr.engine=winocr` 才切回系统 OCR。
 - 返回：`width`/`height`、`lines`（每条含 `text` 和 `pct` 四元组）；给了 `snapshot` 会返回 `snapshot` 路径（写盘失败返回 `snapshot_error`，不影响 OCR）。传了 `config` 时额外返回 `page.status`（`unique`/`ambiguous`/`unknown`）、唯一命中时的 `page.current_page` 与 `page.candidates`。
 - **页面识别**：`unique` 才可按 `current_page` 决策；`ambiguous` 不要猜，改用截图确认；`unknown` 可能是过场帧、OCR 缺失或页面未配置，等 `settle_ms` 后重试。当前页面锚点是单行 OCR 文本，标题被拆成多行时不要直接写整句。
 - 返回 `signal`（帧特征）：`digest`（帧字节 hash，同帧稳定、画面变则变）、`distinct_colors`（采样到的不同颜色数）、`diversity`（0~1，颜色多样性）、`kind`（`text`/`plain`/`textured`）。
@@ -71,9 +71,10 @@ AGA 只暴露确定性工具，坐标永不跨 MCP：你只传窗口标题和锚
 
 ### `aga_run_plan`
 - CLI 等价命令：`aga run-plan <plan.json>`，输出同一份 JSON 结果。
-- 通用页面动作协议：plan 含 `pages`、`start_steps`、`loop`；动作支持 `click`/`click_any`/`press`/`back`/`next`/`wait`，页面用锚点识别，循环按 `identity_pct` 区分列表项。Asphalt 专用配置放 `config/asphalt.daily-reward.plan.json` 与 `config/asphalt.daily-scan.plan.json`，不再放 build 临时目录。
-- `pages`：页面 id → 锚点列表与可选 `identity_pct`；`start_steps` 是进入循环前的动作；`loop` 指定列表页、`next_key`/`back_key`、最大迭代与每项动作。
-- 动作步骤：`click` 单锚点，`click_any` 多锚点，`click_at` 按 `at_pct` 坐标点击，`press`/`next` 按键，`back` 返回，`wait` 等待，`stop_if` 在 `anchor` 或 `anchors` 命中时正常终止 plan/loop；`optional=true` 表示锚点不存在时跳过，`expect` 表示动作后必须确认的目标页。
+- 通用页面动作协议：plan 含 `pages`、`start_steps`、`loop`；动作支持 `click`/`click_any`/`click_at`/`press`/`back`/`next`/`wait`/`stop_if`/`skip_iteration_if`，页面用锚点识别，循环按 `identity_pct` 区分列表项。Asphalt 专用配置放 `config/`，不再放 build 临时目录。
+- `pages`：页面 id → 锚点列表与可选 `identity_pct`；`start_steps` 是进入循环前的动作；`loop` 指定列表页、最大迭代与每项动作。`advance_steps` 非空时替代固定 `next_key`，用于点击箭头等自定义切项动作。
+- 动作步骤：`click` 单锚点，`click_any` 多锚点，`click_at` 按 `at_pct` 坐标点击，`press`/`next` 按键，`back` 返回，`wait` 等待，`stop_if` 命中时正常终止 plan/loop，`skip_iteration_if` 命中时返回 `return_page` 并跳过本轮；`optional=true` 表示锚点不存在时跳过，`expect` 表示动作后必须确认的目标页。
+- 全局条件反射：`global_clicks` 支持 `region_pct` 区域点击；`global_keys` 支持 `anchors`/`key`/`cooldown_ms`/`exclude_pages`/`region_pct`，用于连接失败、弹窗关闭等自动处置。
 - 返回：`iterations`、`stopped`、`items[{iteration,title,status}]`；失败时带 `error`。
 - 适用：固定卡片列表扫描与每日赛事领奖；遇到稀缺资源奖励仍需先问用户。
 

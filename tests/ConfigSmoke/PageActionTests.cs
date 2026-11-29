@@ -211,9 +211,72 @@ public class PageActionTests
         PageActionCompileResult result = PageActionCompiler.Compile(File.ReadAllText(path));
 
         Assert.True(result.Success, string.Join("; ", result.Errors));
-        Assert.Null(result.Plan!.Loop);
-        Assert.Contains(result.Plan.StartSteps, x => x.Action == "click_at");
-        Assert.Contains(result.Plan.StartSteps, x => x.Action == "stop_if");
+        Assert.NotNull(result.Plan!.Loop);
+        Assert.Equal("car_select", result.Plan.Loop!.Page);
+        Assert.Contains(result.Plan.Loop.AdvanceSteps, x => x.Action == "click_at");
+        Assert.Contains(result.Plan.Loop.Steps, x => x.Action == "press" && x.Key == "Enter" && x.DoublePress);
+        Assert.Contains(result.Plan.Loop.Steps, x => x.Action == "skip_iteration_if" && x.ReturnPage == "car_select");
+    }
+
+    [Fact]
+    public void Compile_SkipIterationWithoutReturnPage_Fails()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "loop": {
+            "page": "home",
+            "steps": [ { "action": "skip_iteration_if", "anchor": "跳过" } ]
+          }
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, x => x.Contains("return_page"));
+    }
+
+    [Fact]
+    public void Compile_SkipIterationInStartSteps_Fails()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "start_steps": [
+            { "action": "skip_iteration_if", "anchor": "跳过", "return_page": "home" }
+          ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, x => x.Contains("skip_iteration_if"));
+    }
+
+    [Fact]
+    public void Compile_AdvanceStepsWithoutNextKey_Succeeds()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "loop": {
+            "page": "home",
+            "next_key": "",
+            "return_to_start": false,
+            "advance_steps": [ { "action": "click_at", "at_pct": [0.9, 0.5] } ],
+            "steps": []
+          }
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
     }
 
     [Fact]
@@ -539,6 +602,55 @@ public class PageActionTests
 
         Assert.False(tracker.Apply(plan, IntPtr.Zero, injector, GlobalKeyObservation()));
         Assert.Equal(0, injector.Keys);
+    }
+
+    [Fact]
+    public void Compile_GlobalKeysRegionOutOfRange_Fails()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "global_keys": [
+            { "anchors": ["通行证"], "key": "Escape", "region_pct": [0.8, 0.8, 0.4, 0.4] }
+          ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, x => x.Contains("region_pct"));
+    }
+
+    [Fact]
+    public void GlobalKeys_RegionBlocksBottomNavigation()
+    {
+        PageActionPlan plan = GlobalKeyPlan();
+        plan.GlobalKeys[0].Anchors = ["通行证"];
+        plan.GlobalKeys[0].RegionPct = [0.2, 0.2, 0.6, 0.6];
+        GlobalKeyTracker tracker = new(1);
+        TrackingInjector injector = new();
+        ObserveOutcome obs = new(800, 800,
+            [new OcrLine("full", "传奇通行证", 1, new OcrBox("传奇通行证", 300, 740, 100, 30))], null, null);
+
+        Assert.False(tracker.Apply(plan, IntPtr.Zero, injector, obs));
+        Assert.Equal(0, injector.Keys);
+    }
+
+    [Fact]
+    public void GlobalKeys_RegionAllowsCenterPopup()
+    {
+        PageActionPlan plan = GlobalKeyPlan();
+        plan.GlobalKeys[0].Anchors = ["通行证"];
+        plan.GlobalKeys[0].RegionPct = [0.2, 0.2, 0.6, 0.6];
+        GlobalKeyTracker tracker = new(1);
+        TrackingInjector injector = new();
+        ObserveOutcome obs = new(800, 800,
+            [new OcrLine("full", "传奇通行证", 1, new OcrBox("传奇通行证", 300, 300, 100, 30))], null, null);
+
+        Assert.True(tracker.Apply(plan, IntPtr.Zero, injector, obs));
+        Assert.Equal(1, injector.Keys);
     }
 
     [Fact]

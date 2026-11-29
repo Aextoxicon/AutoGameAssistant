@@ -17,6 +17,9 @@
       "anchors": ["性能分", "适用联赛", "最大速度", "开始"],
       "identity_pct": [0.7, 0.12, 0.28, 0.15]
     },
+    "car_unavailable": {
+      "anchors": ["跳过"]
+    },
     "race": {
       "anchors": ["TOUCHDRIVE", "路程", "KM/H", "排名"],
       "identity_pct": [0.05, 0.04, 0.25, 0.13]
@@ -39,22 +42,52 @@
     }
   ],
   "global_keys": [
-    { "anchors": ["连接失败"], "key": "Escape", "cooldown_ms": 5000 }
+    { "anchors": ["连接失败"], "key": "Escape", "cooldown_ms": 5000 },
+    { "anchors": ["通行证"], "key": "Escape", "cooldown_ms": 10000,
+      "region_pct": [0.2, 0.2, 0.6, 0.6] }
   ],
   "start_steps": [
     { "action": "wait", "wait_ms": 800, "expect": "multi_home" },
     { "action": "click", "anchor": "赛季系列赛", "expect": "season", "wait_ms": 1500 },
-    { "action": "click_at", "at_pct": [0.866, 0.857], "expect": "car_select", "wait_ms": 500 },
-    { "action": "click", "anchor": "918 SPYDER", "selection": "center", "expect": "car_detail",
-      "timeout_ms": 20000, "wait_ms": 1200 },
-    { "action": "stop_if", "anchor": "跳过" },
-    { "action": "click", "anchor": "开始", "wait_ms": 1000 },
-    { "action": "wait", "wait_ms": 1000, "timeout_ms": 60000, "expect": "race" },
-    { "action": "press", "key": "Space", "double_press": true, "press_gap_ms": 500,
-      "interval_ms": 600, "timeout_ms": 240000, "expect": "results" },
-    { "action": "click", "anchor": "继续", "expect": "rewards", "wait_ms": 1000 },
-    { "action": "click", "anchor": "继续", "wait_ms": 1500 },
-    { "action": "click", "anchor": "错失机会", "optional": true, "wait_ms": 5000 },
-    { "action": "wait", "wait_ms": 1000 }
-  ]
+    { "action": "click_at", "at_pct": [0.866, 0.857], "expect": "car_select", "wait_ms": 500 }
+  ],
+  "loop": {
+    "page": "car_select",
+    "max_iterations": 20,
+    "return_to_start": false,
+    "advance_steps": [
+      { "action": "click_at", "at_pct": [0.937, 0.465] }
+    ],
+    "steps": [
+      {
+        "action": "press",
+        "key": "Enter",
+        "double_press": true,
+        "press_gap_ms": 200,
+        "wait_ms": 1200
+      },
+      {
+        "action": "skip_iteration_if",
+        "anchors": ["跳过"],
+        "return_page": "car_select",
+        "back_pct": [0.91, 0.96]
+      },
+      { "action": "click", "anchor": "开始", "expect": "race", "wait_ms": 1000 },
+      { "action": "wait", "wait_ms": 1000, "timeout_ms": 60000, "expect": "race" },
+      {
+        "action": "press",
+        "key": "Space",
+        "double_press": true,
+        "press_gap_ms": 500,
+        "interval_ms": 600,
+        "timeout_ms": 240000,
+        "expect": "results"
+      },
+      { "action": "click", "anchor": "继续", "expect": "rewards", "wait_ms": 1000 },
+      { "action": "click", "anchor": "继续", "wait_ms": 1500 },
+      { "action": "click", "anchor": "错失机会", "optional": true, "wait_ms": 5000 },
+      { "action": "wait", "wait_ms": 1000 },
+      { "action": "stop_if", "anchors": ["比赛奖励", "错失机会", "全球联赛2025", "继续"] }
+    ]
+  }
 }
