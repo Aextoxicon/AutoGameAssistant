@@ -17,7 +17,7 @@ namespace AutoGameAssistant.Contracts;
 [JsonSerializable(typeof(ReviewRequest))]
 [JsonSerializable(typeof(VlmProfile))]
 [JsonSerializable(typeof(NominationDraft))]
-[JsonSerializable(typeof(TaskPlan))]
+[JsonSerializable(typeof(PageActionPlan))]
 public partial class AgaJsonContext : JsonSerializerContext
 {
 }
@@ -59,8 +59,8 @@ public static class AgaJson
     public static NominationDraft? ParseNomination(string text) =>
         JsonSerializer.Deserialize(text, AgaJsonContext.Default.NominationDraft);
 
-    public static TaskPlan? ParseTaskPlan(string text) =>
-        JsonSerializer.Deserialize(text, AgaJsonContext.Default.TaskPlan);
+    public static PageActionPlan? ParsePageActionPlan(string text) =>
+        JsonSerializer.Deserialize(text, AgaJsonContext.Default.PageActionPlan);
 
     public static byte[] SerializeConfig(GameConfig config) =>
         JsonSerializer.SerializeToUtf8Bytes(config, AgaJsonContext.Default.GameConfig);

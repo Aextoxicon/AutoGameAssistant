@@ -71,10 +71,11 @@ AGA 只暴露确定性工具，坐标永不跨 MCP：你只传窗口标题和锚
 
 ### `aga_run_plan`
 - CLI 等价命令：`aga run-plan <plan.json>`，输出同一份 JSON 结果。
-- 参数：`plan` 对象，必填 `window`；可选 `next_key`（默认 `Right`）、`back_key`（默认 `Left`）、`claim_anchors`（默认 `["领取"]`）、`max_cards`（默认 30）、`stop_after_same`（默认 3）、`return_to_start`（默认 true）。
-- 行为：AGA 内部逐卡 observe，只检查选中卡片中心区域，记录命中锚点的卡片，按 next_key 推进；连续同卡达到阈值或达到 max_cards 后停止，可选按 back_key 回到起点。
-- 返回：`scanned`、`stopped`、`claims[{card,title,hits}]`。当前最小版**只扫描，不自动点击或领取**。
-- 适用：固定卡片列表的漏检实验、领取候选盘点、编译期验证扫描循环；不要用于需要条件分支领取的完整任务。
+- 通用页面动作协议：plan 含 `pages`、`start_steps`、`loop`；动作支持 `click`/`click_any`/`press`/`back`/`next`/`wait`，页面用锚点识别，循环按 `identity_pct` 区分列表项。Asphalt 专用配置放 `config/asphalt.daily-reward.plan.json` 与 `config/asphalt.daily-scan.plan.json`，不再放 build 临时目录。
+- `pages`：页面 id → 锚点列表与可选 `identity_pct`；`start_steps` 是进入循环前的动作；`loop` 指定列表页、`next_key`/`back_key`、最大迭代与每项动作。
+- 动作步骤：`click` 单锚点，`click_any` 多锚点，`press`/`next` 按键，`back` 返回，`wait` 等待；`optional=true` 表示锚点不存在时跳过，`expect` 表示动作后必须确认的目标页。
+- 返回：`iterations`、`stopped`、`items[{iteration,title,status}]`；失败时带 `error`。
+- 适用：固定卡片列表扫描与每日赛事领奖；遇到稀缺资源奖励仍需先问用户。
 
 ## 三、探索循环（编译期主流程）
 

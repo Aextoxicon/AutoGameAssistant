@@ -1166,16 +1166,33 @@ public static class Bootstrap
             return 66;
         }
 
-        PlanCompileResult compiled = TaskPlanCompiler.Compile(json);
-        if (!compiled.Success || compiled.Plan is null)
+        bool pageActions;
+        try
         {
-            Console.Error.WriteLine(compiled.Errors.FirstOrDefault() ?? "plan 编译失败");
+            using JsonDocument document = JsonDocument.Parse(json);
+            pageActions = document.RootElement.TryGetProperty("pages", out _);
+        }
+        catch (JsonException e)
+        {
+            Console.Error.WriteLine($"plan JSON 无法解析: {e.Message}");
             return 65;
         }
 
-        PlanRunOutcome outcome = McpTools.RunTaskPlan(compiled.Plan);
-        Console.WriteLine(McpServer.PlanRunJson(outcome));
-        return outcome.Success ? 0 : 69;
+        if (pageActions)
+        {
+            PageActionCompileResult compiled = PageActionCompiler.Compile(json);
+            if (!compiled.Success || compiled.Plan is null)
+            {
+                Console.Error.WriteLine(compiled.Errors.FirstOrDefault() ?? "page-action plan 编译失败");
+                return 65;
+            }
+            PageActionResult outcome = new PageActionExecutor().Run(compiled.Plan);
+            Console.WriteLine(McpServer.PageActionJson(outcome));
+            return outcome.Success ? 0 : 69;
+        }
+
+        Console.Error.WriteLine("plan 缺少 pages，通用页面动作协议必须包含 pages");
+        return 65;
     }
 
     // 抓指定窗口一帧并做OCR，输出文本行与包围盒

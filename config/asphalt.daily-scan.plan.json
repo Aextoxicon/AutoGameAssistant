@@ -1,0 +1,18 @@
+{
+  "window": "Asphalt",
+  "pages": {
+    "event_list": {
+      "anchors": ["精选奖励"],
+      "identity_pct": [0.08, 0.17, 0.4, 0.06]
+    }
+  },
+  "start_steps": [],
+  "loop": {
+    "page": "event_list",
+    "max_iterations": 60,
+    "next_key": "Right",
+    "back_key": "Left",
+    "return_to_start": true,
+    "steps": []
+  }
+}

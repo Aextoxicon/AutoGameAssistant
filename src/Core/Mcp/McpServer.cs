@@ -103,8 +103,8 @@ public static class McpServer
         WriteTool(w, "aga_pick", "在窗口当前画面里按点位取色,回ROI的pct与HSV哨兵区间(指认颜色锚点用)", """
             {"type":"object","properties":{"window":{"type":"string","description":"窗口标题子串"},"at":{"type":"string","description":"像素坐标 x,y,与pct二选一"},"pct":{"type":"string","description":"归一化坐标 x,y(0~1),与at二选一"},"radius":{"type":"integer","description":"取样半径像素,默认20"}},"required":["window"]}
             """);
-        WriteTool(w, "aga_run_plan", "执行结构化扫描plan,逐卡OCR检查锚点并返回候选,不自动点击", """
-            {"type":"object","properties":{"plan":{"type":"object","properties":{"window":{"type":"string"},"next_key":{"type":"string","default":"Right"},"back_key":{"type":"string","default":"Left"},"claim_anchors":{"type":"array","items":{"type":"string"},"default":["领取"]},"max_cards":{"type":"integer","minimum":1,"maximum":100,"default":30},"stop_after_same":{"type":"integer","minimum":0,"maximum":10,"default":3},"return_to_start":{"type":"boolean","default":true}},"required":["window"]}},"required":["plan"]}
+        WriteTool(w, "aga_run_plan", "执行通用页面动作plan,按pages识别页面并执行start_steps与loop", """
+            {"type":"object","properties":{"plan":{"type":"object","properties":{"window":{"type":"string"},"pages":{"type":"object","additionalProperties":{"type":"object","properties":{"anchors":{"type":"array","items":{"type":"string"}},"identity_pct":{"type":"array","items":{"type":"number"},"minItems":4,"maxItems":4}},"required":["anchors"]}},"start_steps":{"type":"array","items":{"type":"object","properties":{"action":{"type":"string","enum":["click","click_any","press","back","next","wait"]},"anchor":{"type":"string"},"anchors":{"type":"array","items":{"type":"string"}},"key":{"type":"string"},"times":{"type":"integer","minimum":1},"optional":{"type":"boolean"},"expect":{"type":"string"},"skip_if_page":{"type":"string"},"selection":{"type":"string","enum":["unique","first","center"]},"wait_ms":{"type":"integer"},"back_pct":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2}},"required":["action"]}},"loop":{"type":"object","properties":{"page":{"type":"string"},"max_iterations":{"type":"integer","minimum":1,"maximum":200},"next_key":{"type":"string"},"back_key":{"type":"string"},"return_to_start":{"type":"boolean"},"steps":{"type":"array","items":{"type":"object","properties":{"action":{"type":"string","enum":["click","click_any","press","back","next","wait"]},"anchor":{"type":"string"},"anchors":{"type":"array","items":{"type":"string"}},"key":{"type":"string"},"times":{"type":"integer","minimum":1},"optional":{"type":"boolean"},"expect":{"type":"string"},"skip_if_page":{"type":"string"},"selection":{"type":"string","enum":["unique","first","center"]},"wait_ms":{"type":"integer"},"back_pct":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2}},"required":["action"]}}},"required":["page","steps"]}},"required":["window","pages"]}},"required":["plan"]}
             """);
         w.WriteEndArray();
     }
@@ -356,43 +356,37 @@ public static class McpServer
             return (ErrText("缺少 plan 对象"), true);
         }
 
-        PlanCompileResult compiled = TaskPlanCompiler.Compile(plan.GetRawText());
-        if (!compiled.Success || compiled.Plan is null)
+        if (plan.TryGetProperty("pages", out _))
         {
-            return (ErrText(compiled.Errors.FirstOrDefault() ?? "plan 编译失败"), true);
+            PageActionCompileResult compiled = PageActionCompiler.Compile(plan.GetRawText());
+            if (!compiled.Success || compiled.Plan is null)
+            {
+                return (ErrText(compiled.Errors.FirstOrDefault() ?? "page-action plan 编译失败"), true);
+            }
+            PageActionResult outcome = new PageActionExecutor().Run(compiled.Plan);
+            return (PageActionJson(outcome), !outcome.Success);
         }
 
-        PlanRunOutcome outcome = McpTools.RunTaskPlan(compiled.Plan);
-        return (PlanRunJson(outcome), !outcome.Success);
+        return (ErrText("plan 缺少 pages，通用页面动作协议必须包含 pages"), true);
     }
 
-    internal static string PlanRunJson(PlanRunOutcome outcome)
+    internal static string PageActionJson(PageActionResult outcome)
     {
         using var stream = new MemoryStream();
         using (var writer = NewWriter(stream))
         {
             writer.WriteStartObject();
             writer.WriteBoolean("ok", outcome.Success);
-            writer.WriteNumber("scanned", outcome.Scanned);
+            writer.WriteNumber("iterations", outcome.Iterations);
             writer.WriteString("stopped", outcome.Stopped);
             if (outcome.Error is not null) { writer.WriteString("error", outcome.Error); }
-            writer.WriteStartArray("claims");
-            foreach (PlanClaim claim in outcome.Claims)
+            writer.WriteStartArray("items");
+            foreach (PageActionItem item in outcome.Items)
             {
                 writer.WriteStartObject();
-                writer.WriteNumber("card", claim.Card);
-                writer.WriteString("title", claim.Title);
-                writer.WriteStartArray("hits");
-                foreach (PlanAnchorHit hit in claim.Hits)
-                {
-                    writer.WriteStartObject();
-                    writer.WriteString("text", hit.Text);
-                    writer.WriteStartArray("pct");
-                    foreach (double value in hit.Pct) { writer.WriteNumberValue(Math.Round(value, 4)); }
-                    writer.WriteEndArray();
-                    writer.WriteEndObject();
-                }
-                writer.WriteEndArray();
+                writer.WriteNumber("iteration", item.Iteration);
+                writer.WriteString("title", item.Title);
+                writer.WriteString("status", item.Status);
                 writer.WriteEndObject();
             }
             writer.WriteEndArray();

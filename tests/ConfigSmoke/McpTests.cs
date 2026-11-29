@@ -294,7 +294,8 @@ public class McpTests
         Assert.Contains("times", response);
         Assert.Contains("aga_pick", response);
         Assert.Contains("aga_run_plan", response);
-        Assert.Contains("claim_anchors", response);
+        Assert.Contains("start_steps", response);
+        Assert.Contains("identity_pct", response);
     }
 
     [Fact]

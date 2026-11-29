@@ -571,7 +571,7 @@ public static class Cli
         Console.WriteLine("  aga --recover-template config/game.asphalt.ir.json   # IR→半通用模板候选");
         Console.WriteLine("  aga --config config/game.blank.ir.json --ticks 20 --loop start  # 跑Hypothesis产物");
         Console.WriteLine("  aga --observe \"Asphalt\" --config config/game.asphalt.ir.json --ticks 30 --out build/observe.jsonl");
-        Console.WriteLine("  aga run-plan build/daily-scan.plan.json");
+        Console.WriteLine("  aga run-plan config/asphalt.daily-reward.plan.json");
         Console.WriteLine("  aga --list");
         Console.WriteLine("  aga --list-windows");
         Console.WriteLine("  aga --capture");

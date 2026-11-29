@@ -152,69 +152,6 @@ public static class McpTools
             frame.Width, frame.Height, lines, snapshot, snapshotError, FrameSignals.Analyze(frame), page);
     }
 
-    public static PlanRunOutcome RunTaskPlan(TaskPlan plan)
-    {
-        IntPtr hwnd = WindowFinder.FindByTitleSubstring(plan.Window);
-        if (hwnd == IntPtr.Zero) { return new PlanRunOutcome(false, 0, [], "window_not_found", "窗口未找到"); }
-        if (!WindowFinder.TryActivate(hwnd)) { return new PlanRunOutcome(false, 0, [], "focus_failed", "窗口切不到前台"); }
-
-        var injector = new Win32KeyInjector();
-        List<PlanClaim> claims = [];
-        string previous = "";
-        string stopped = "max_cards";
-        int same = 0;
-        int scanned = 0;
-        int moved = 0;
-        for (int card = 1; card <= plan.MaxCards; card++)
-        {
-            ObserveOutcome? obs = ObserveWindow(plan.Window, null);
-            if (obs is null) { return new PlanRunOutcome(false, scanned, claims, "capture_failed", "捕获或OCR不可用"); }
-            scanned++;
-            string fingerprint = TaskPlanCompiler.Fingerprint(obs.Lines, obs.W, obs.H);
-            if (card > 1 && fingerprint == previous && plan.StopAfterSame > 0)
-            {
-                same++;
-                if (same >= plan.StopAfterSame)
-                {
-                    stopped = "same_card";
-                    break;
-                }
-            }
-            else
-            {
-                same = 0;
-            }
-
-            IReadOnlyList<PlanAnchorHit> hits = TaskPlanCompiler.FindClaims(
-                obs.Lines, plan.ClaimAnchors, obs.W, obs.H);
-            if (hits.Count > 0 && fingerprint != previous)
-            {
-                claims.Add(new PlanClaim(card, TaskPlanCompiler.Title(obs.Lines, obs.W, obs.H), hits));
-            }
-            previous = fingerprint;
-            if (card == plan.MaxCards) { break; }
-            if (!PressKey(hwnd, plan.NextKey, null, injector, 1, out string error))
-            {
-                return new PlanRunOutcome(false, scanned, claims, "input_failed", error);
-            }
-            Thread.Sleep(250);
-            moved++;
-        }
-
-        if (plan.ReturnToStart && moved > 0)
-        {
-            for (int i = 0; i < moved; i++)
-            {
-                if (!PressKey(hwnd, plan.BackKey, null, injector, 1, out string error))
-                {
-                    return new PlanRunOutcome(false, scanned, claims, "return_failed", error);
-                }
-                Thread.Sleep(80);
-            }
-        }
-        return new PlanRunOutcome(true, scanned, claims, stopped);
-    }
-
     // 帧内一块方形区域取色，返回可粘贴的哨兵片段，供harness指认颜色锚点
     public static PickOutcome? PickFromFrame(RoiFrame frame, int centerX, int centerY, int radius)
     {
@@ -446,15 +383,6 @@ public sealed record ObserveOutcome(
     string? SnapshotError,
     FrameSignal? Signal = null,
     PageRecognition? Page = null);
-
-public sealed record PlanClaim(int Card, string Title, IReadOnlyList<PlanAnchorHit> Hits);
-
-public sealed record PlanRunOutcome(
-    bool Success,
-    int Scanned,
-    IReadOnlyList<PlanClaim> Claims,
-    string Stopped,
-    string? Error = null);
 
 // 帧内取色结果，Pct是裁剪后的实际区域，Sample含HSV区间与纯度
 public sealed record PickOutcome(
