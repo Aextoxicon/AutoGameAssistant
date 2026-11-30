@@ -36,7 +36,7 @@ public sealed class PageActionExecutor
         if (!WindowFinder.TryActivate(hwnd)) { return new PageActionResult(false, 0, [], "focus_failed", "窗口切不到前台"); }
 
         var injector = new Win32KeyInjector();
-        if (!RunSteps(plan, plan.StartSteps, hwnd, injector, out PageStepStatus startStatus, out string error))
+        if (!RunSteps(plan, plan.StartSteps, "start_steps", hwnd, injector, out PageStepStatus startStatus, out string error))
         {
             return new PageActionResult(false, 0, [], "start_failed", error);
         }
@@ -80,7 +80,7 @@ public sealed class PageActionExecutor
             if (visited.Add(fingerprint))
             {
                 newSinceWrap++;
-                if (!RunSteps(plan, plan.Loop.Steps, hwnd, injector, out PageStepStatus status, out error))
+                if (!RunSteps(plan, plan.Loop.Steps, "loop.steps", hwnd, injector, out PageStepStatus status, out error))
                 {
                     items.Add(new PageActionItem(i, fingerprint, "failed"));
                     return new PageActionResult(false, iterations, items, "step_failed", error);
@@ -95,7 +95,7 @@ public sealed class PageActionExecutor
             if (i == plan.Loop.MaxIterations) { break; }
             if (plan.Loop.AdvanceSteps.Count > 0)
             {
-                if (!RunSteps(plan, plan.Loop.AdvanceSteps, hwnd, injector, out PageStepStatus advanceStatus, out error)
+                if (!RunSteps(plan, plan.Loop.AdvanceSteps, "loop.advance_steps", hwnd, injector, out PageStepStatus advanceStatus, out error)
                     || advanceStatus != PageStepStatus.Continue)
                 {
                     return new PageActionResult(false, iterations, items, "advance_failed", error);
@@ -118,6 +118,7 @@ public sealed class PageActionExecutor
     private bool RunSteps(
         PageActionPlan plan,
         IReadOnlyList<PageActionStep> steps,
+        string path,
         IntPtr hwnd,
         IKeyInjector injector,
         out PageStepStatus status,
@@ -125,9 +126,11 @@ public sealed class PageActionExecutor
     {
         error = "";
         status = PageStepStatus.Continue;
-        foreach (PageActionStep step in steps)
+        for (int i = 0; i < steps.Count; i++)
         {
+            PageActionStep step = steps[i];
             status = RunStep(plan, step, hwnd, injector, out error);
+            if (status == PageStepStatus.Failed) { error = $"{path}[{i}] {step.Action}: {error}"; }
             if (status != PageStepStatus.Continue) { return true; }
         }
         return true;
@@ -174,10 +177,19 @@ public sealed class PageActionExecutor
             if (obs is null) { error = "捕获失败"; return PageStepStatus.Failed; }
             if (ApplyGlobals(plan, hwnd, injector, obs)) { obs = McpTools.ObserveWindow(plan.Window, null); }
         }
-        if (step.SkipIfPage is not null)
+        if (step.SkipIfPage is not null || step.SkipIfPages.Count > 0)
         {
             obs ??= McpTools.ObserveWindow(plan.Window, null);
-            if (obs is not null && Recognize(plan, obs.Lines) == step.SkipIfPage) { return PageStepStatus.Continue; }
+            if (obs is not null)
+            {
+                string? page = Recognize(plan, obs.Lines);
+                if (page is not null && (page == step.SkipIfPage || step.SkipIfPages.Contains(page))) { return PageStepStatus.Continue; }
+            }
+        }
+        if (step.Action is "click" or "click_any" or "click_at" or "press" or "next" or "back"
+            && !EnsureForeground(hwnd, out error))
+        {
+            return PageStepStatus.Failed;
         }
         if (step.Action == "stop_if")
         {
@@ -287,6 +299,25 @@ public sealed class PageActionExecutor
         return PageStepStatus.Continue;
     }
 
+    internal static bool EnsureForeground(IntPtr hwnd, out string error)
+        => EnsureForeground(hwnd, new Win32FocusProbe(), out error);
+
+    internal static bool EnsureForeground(IntPtr hwnd, IFocusProbe probe, out string error)
+    {
+        error = "";
+        if (!probe.IsForeground(hwnd) && !WindowFinder.TryActivate(hwnd))
+        {
+            error = "窗口切不到前台，已取消输入";
+            return false;
+        }
+        if (!probe.IsForeground(hwnd))
+        {
+            error = "窗口不在前台，已取消输入";
+            return false;
+        }
+        return true;
+    }
+
     private bool ReturnToPage(
         PageActionPlan plan,
         string pageId,
@@ -296,6 +327,7 @@ public sealed class PageActionExecutor
         out string error)
     {
         error = "";
+        if (!EnsureForeground(hwnd, out error)) { return false; }
         if (!TryClick(plan.Window, hwnd, "返回", "unique", injector, out _))
         {
             double[] pct = backPct ?? [0.91, 0.96];
@@ -428,6 +460,7 @@ public sealed class PageActionExecutor
                 if (ApplyGlobals(plan, hwnd, injector, obs)) { obs = McpTools.ObserveWindow(plan.Window, null); }
                 if (obs is not null && Fingerprint(plan, plan.Loop.Page, obs.Lines, obs.W, obs.H) == first) { return true; }
             }
+            if (!EnsureForeground(hwnd, out error)) { return false; }
             if (!McpTools.PressKey(hwnd, plan.Loop.BackKey, null, injector, 1, out error)) { return false; }
             Thread.Sleep(150);
         }
@@ -490,6 +523,7 @@ internal sealed class GlobalClickTracker
             foreach (string anchor in rule.Anchors)
             {
                 if (McpTools.AnchorPct(lines, anchor, obs.W, obs.H) is not { } pct) { continue; }
+                if (!PageActionExecutor.EnsureForeground(hwnd, _probe, out _)) { continue; }
                 if (!McpTools.ClickAt(hwnd, pct.Cx, pct.Cy, _probe, injector, out _, out _, out _)) { continue; }
                 _lastClickAt[i] = Environment.TickCount64;
                 clicked = true;
@@ -520,10 +554,12 @@ internal sealed class GlobalClickTracker
 internal sealed class GlobalKeyTracker
 {
     private readonly long[] _lastAt;
+    private readonly IFocusProbe _probe;
 
-    public GlobalKeyTracker(int count)
+    public GlobalKeyTracker(int count, IFocusProbe? probe = null)
     {
         _lastAt = new long[count];
+        _probe = probe ?? new Win32FocusProbe();
     }
 
     public bool Apply(PageActionPlan plan, IntPtr hwnd, IKeyInjector injector, ObserveOutcome obs)
@@ -542,6 +578,7 @@ internal sealed class GlobalKeyTracker
             bool hit = rule.Anchors.Any(anchor => candidates.Any(line =>
                 TextNormalizer.Fold(line.Text).Contains(TextNormalizer.Fold(anchor), StringComparison.Ordinal)));
             if (!hit) { continue; }
+            if (!PageActionExecutor.EnsureForeground(hwnd, _probe, out _)) { continue; }
             if (!McpTools.PressKey(hwnd, rule.Key, null, injector, 1, out _)) { continue; }
             _lastAt[i] = Environment.TickCount64;
             fired = true;
