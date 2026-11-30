@@ -196,6 +196,10 @@ public static class PageActionCompiler
             {
                 errors.Add($"{at}.skip_if_page 页面不存在: {step.SkipIfPage}");
             }
+            foreach (string page in step.SkipIfPages)
+            {
+                if (!pages.ContainsKey(page)) { errors.Add($"{at}.skip_if_pages 页面不存在: {page}"); }
+            }
             if (step.ReturnPage is not null && !pages.ContainsKey(step.ReturnPage))
             {
                 errors.Add($"{at}.return_page 页面不存在: {step.ReturnPage}");

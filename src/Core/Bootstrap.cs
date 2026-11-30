@@ -35,6 +35,16 @@ public static class Bootstrap
             return McpServer.Run(Console.In, Console.Out);
         }
 
+        if (options.SupervisePlanPath is not null)
+        {
+            if (string.IsNullOrWhiteSpace(options.JobDir))
+            {
+                Console.Error.WriteLine("--supervise-plan 需要 --job-dir <path>");
+                return 64;
+            }
+            return PlanJob.Supervise(options.SupervisePlanPath, options.JobDir);
+        }
+
         if (options.RunPlanPath is not null)
         {
             return RunPlan(options.RunPlanPath);

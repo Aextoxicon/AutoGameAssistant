@@ -216,6 +216,60 @@ public class PageActionTests
         Assert.Contains(result.Plan.Loop.AdvanceSteps, x => x.Action == "click_at");
         Assert.Contains(result.Plan.Loop.Steps, x => x.Action == "press" && x.Key == "Enter" && x.DoublePress);
         Assert.Contains(result.Plan.Loop.Steps, x => x.Action == "skip_iteration_if" && x.ReturnPage == "car_select");
+        GlobalClickRule reflex = Assert.Single(result.Plan.GlobalClicks);
+        Assert.Equal(["错失机会", "继续"], reflex.Anchors);
+        Assert.Equal(["race", "car_select", "car_detail"], reflex.ExcludePages);
+        Assert.Contains(result.Plan.Loop.AdvanceSteps, x => x.Action == "back" && x.SkipIfPages.Contains("car_select"));
+    }
+
+    [Fact]
+    public void Compile_SeasonRaceTemplate_Succeeds()
+    {
+        string path = TestPaths.Find("config", "season-race.template.plan.json");
+        PageActionCompileResult result = PageActionCompiler.Compile(File.ReadAllText(path));
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal("car_select", result.Plan!.Loop!.Page);
+        Assert.Empty(result.Plan.GlobalKeys);
+        Assert.Single(result.Plan.GlobalClicks);
+        Assert.Contains(result.Plan.Loop.Steps, x => x.Action == "wait" && x.WaitMs == 10000);
+    }
+
+    [Fact]
+    public void Compile_SkipIfPages_Succeeds()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": {
+            "home": { "anchors": ["Home"] },
+            "detail": { "anchors": ["Detail"] }
+          },
+          "start_steps": [
+            { "action": "back", "skip_if_pages": ["home", "detail"] }
+          ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal(["home", "detail"], result.Plan!.StartSteps[0].SkipIfPages);
+    }
+
+    [Fact]
+    public void Compile_SkipIfPagesUnknownPage_Fails()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "start_steps": [ { "action": "back", "skip_if_pages": ["missing"] } ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, x => x.Contains("skip_if_pages"));
     }
 
     [Fact]
@@ -581,7 +635,7 @@ public class PageActionTests
     public void GlobalKeys_AppliesOncePerCooldown()
     {
         PageActionPlan plan = GlobalKeyPlan();
-        GlobalKeyTracker tracker = new(1);
+        GlobalKeyTracker tracker = new(1, new TrackingProbe());
         TrackingInjector injector = new();
         ObserveOutcome obs = GlobalKeyObservation();
 
@@ -597,7 +651,7 @@ public class PageActionTests
     {
         PageActionPlan plan = GlobalKeyPlan();
         plan.GlobalKeys[0].ExcludePages = ["home"];
-        GlobalKeyTracker tracker = new(1);
+        GlobalKeyTracker tracker = new(1, new TrackingProbe());
         TrackingInjector injector = new();
 
         Assert.False(tracker.Apply(plan, IntPtr.Zero, injector, GlobalKeyObservation()));
@@ -629,7 +683,7 @@ public class PageActionTests
         PageActionPlan plan = GlobalKeyPlan();
         plan.GlobalKeys[0].Anchors = ["通行证"];
         plan.GlobalKeys[0].RegionPct = [0.2, 0.2, 0.6, 0.6];
-        GlobalKeyTracker tracker = new(1);
+        GlobalKeyTracker tracker = new(1, new TrackingProbe());
         TrackingInjector injector = new();
         ObserveOutcome obs = new(800, 800,
             [new OcrLine("full", "传奇通行证", 1, new OcrBox("传奇通行证", 300, 740, 100, 30))], null, null);
@@ -644,7 +698,7 @@ public class PageActionTests
         PageActionPlan plan = GlobalKeyPlan();
         plan.GlobalKeys[0].Anchors = ["通行证"];
         plan.GlobalKeys[0].RegionPct = [0.2, 0.2, 0.6, 0.6];
-        GlobalKeyTracker tracker = new(1);
+        GlobalKeyTracker tracker = new(1, new TrackingProbe());
         TrackingInjector injector = new();
         ObserveOutcome obs = new(800, 800,
             [new OcrLine("full", "传奇通行证", 1, new OcrBox("传奇通行证", 300, 300, 100, 30))], null, null);
@@ -656,7 +710,7 @@ public class PageActionTests
     [Fact]
     public void GlobalKeys_NoMatchSkips()
     {
-        GlobalKeyTracker tracker = new(1);
+        GlobalKeyTracker tracker = new(1, new TrackingProbe());
         TrackingInjector injector = new();
         ObserveOutcome obs = new(800, 800,
             [new OcrLine("full", "Home", 1, new OcrBox("Home", 60, 60, 60, 20))], null, null);

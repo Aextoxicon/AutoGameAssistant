@@ -9,6 +9,18 @@
 | `aga_press` | verb → key_map 发动作键或滚轮（`WheelUp`/`WheelDown` = ±120 一格），`times` 控制连按/格数，回 `changed` 画面变化回执 |
 | `aga_compile` | 语义 plan（steps/verb/loop）→ 抓帧补坐标 → 编译 IR |
 | `aga_pick` | 按 pct/at 取色回 ROI + HSV 哨兵片段，`wide` 标记渐变 |
+| `aga_run_plan` | 前台执行通用页面动作 plan |
+| `aga_job_start` | 准备后台 plan 任务，返回 `job_id`、`status_path` 和 `launch_command` |
+
+## 后台任务
+
+`aga_job_start` 只准备任务，不会代替 DSH 注册后台 Job。Agent 必须把返回的 `launch_command` 交给 DSH 的 `pwsh` 后台工具（`run_in_background: true`），然后结束回合。
+
+- 运行中：模型不参与，稳态不消耗 token。
+- 成功：`status.json` 写 `succeeded`，supervisor 保持休眠，不触发 DSH 完成通知。
+- 失败：`status.json` 写 `needs_help`，supervisor 非零退出，DSH 唤醒当前 Session。
+- 状态与日志：`%LOCALAPPDATA%\AGA\jobs\<job_id>\status.json`、`output.log`。
+- 成功任务会留下一个休眠 supervisor，直到对应 DSH Job 被停止；这是成功静默的代价。
 
 ## 运行前提
 

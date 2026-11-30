@@ -47,30 +47,55 @@ internal static class WindowFinder
     private static extern IntPtr GetForegroundWindow();
 
     [DllImport("user32")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+
+    [DllImport("kernel32")]
+    private static extern uint GetCurrentThreadId();
+
+    [DllImport("user32")]
+    private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+
+    [DllImport("user32")]
+    private static extern bool BringWindowToTop(IntPtr hWnd);
+
+    [DllImport("user32")]
+    private static extern void SwitchToThisWindow(IntPtr hWnd, bool fAltTab);
+
+    [DllImport("user32")]
     private static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
 
     private const byte VkMenu = 0x12;
     private const uint KeyEventKeyUp = 2;
 
-    // 最小化的先还原，前台锁会拦跨进程抢占，发一次空ALT解锁后再切并确认真的切到
+    // 最小化的先还原；前台锁拦截时附到当前前台线程，再激活并确认真实切换
     public static bool TryActivate(IntPtr hwnd)
     {
         if (hwnd == IntPtr.Zero || !IsWindow(hwnd)) { return false; }
         if (IsIconic(hwnd)) { ShowWindow(hwnd, 9); }
         if (GetForegroundWindow() == hwnd) { return true; }
 
-        keybd_event(VkMenu, 0, 0, UIntPtr.Zero);
-        bool accepted = SetForegroundWindow(hwnd);
-        keybd_event(VkMenu, 0, KeyEventKeyUp, UIntPtr.Zero);
-        if (!accepted) { return false; }
-
-        for (int i = 0; i < 15; i++)
+        uint currentThread = GetCurrentThreadId();
+        for (int attempt = 0; attempt < 3 && GetForegroundWindow() != hwnd; attempt++)
         {
-            Thread.Sleep(20);
-            if (GetForegroundWindow() == hwnd) { return true; }
+            IntPtr foreground = GetForegroundWindow();
+            uint foregroundThread = foreground == IntPtr.Zero ? 0 : GetWindowThreadProcessId(foreground, out _);
+            bool attached = foregroundThread != 0 && foregroundThread != currentThread
+                && AttachThreadInput(currentThread, foregroundThread, true);
+            try
+            {
+                keybd_event(VkMenu, 0, 0, UIntPtr.Zero);
+                SwitchToThisWindow(hwnd, true);
+                SetForegroundWindow(hwnd);
+                BringWindowToTop(hwnd);
+                keybd_event(VkMenu, 0, KeyEventKeyUp, UIntPtr.Zero);
+            }
+            finally
+            {
+                if (attached) { AttachThreadInput(currentThread, foregroundThread, false); }
+            }
+            Thread.Sleep(100);
         }
-
-        return false;
+        return GetForegroundWindow() == hwnd;
     }
 
     public static IntPtr FindByTitleSubstring(string substr)

@@ -35,10 +35,10 @@
   },
   "global_clicks": [
     {
-      "anchors": ["继续", "领取"],
-      "region_pct": [0.62, 0.66, 0.38, 0.34],
-      "cooldown_ms": 3000,
-      "exclude_pages": ["results", "rewards"]
+      "anchors": ["错失机会", "继续"],
+      "region_pct": [0.05, 0.55, 0.9, 0.45],
+      "cooldown_ms": 1000,
+      "exclude_pages": ["race", "car_select", "car_detail"]
     }
   ],
   "global_keys": [
@@ -47,15 +47,19 @@
       "region_pct": [0.2, 0.2, 0.6, 0.6] }
   ],
   "start_steps": [
-    { "action": "wait", "wait_ms": 800, "expect": "multi_home" },
-    { "action": "click", "anchor": "赛季系列赛", "expect": "season", "wait_ms": 1500 },
-    { "action": "click_at", "at_pct": [0.866, 0.857], "expect": "car_select", "wait_ms": 500 }
+    { "action": "wait", "wait_ms": 800 },
+    { "action": "click_any", "anchors": ["继续", "错失机会"], "optional": true, "wait_ms": 1500 },
+    { "action": "click_any", "anchors": ["赛季系列赛"], "optional": true, "wait_ms": 1500 },
+    { "action": "click", "anchor": "做好准备", "skip_if_pages": ["car_select", "car_detail"], "expect": "car_select", "wait_ms": 500, "timeout_ms": 10000 },
+    { "action": "back", "expect": "car_select", "skip_if_pages": ["car_select", "season"], "back_pct": [0.91, 0.96], "timeout_ms": 10000 }
   ],
   "loop": {
     "page": "car_select",
     "max_iterations": 20,
     "return_to_start": false,
     "advance_steps": [
+      { "action": "click", "anchor": "做好准备", "skip_if_pages": ["car_select", "car_detail"], "expect": "car_select", "wait_ms": 500, "timeout_ms": 10000 },
+      { "action": "back", "expect": "car_select", "skip_if_pages": ["car_select", "season"], "back_pct": [0.91, 0.96], "timeout_ms": 10000 },
       { "action": "click_at", "at_pct": [0.937, 0.465] }
     ],
     "steps": [
@@ -84,10 +88,9 @@
         "expect": "results"
       },
       { "action": "click", "anchor": "继续", "expect": "rewards", "wait_ms": 1000 },
-      { "action": "click", "anchor": "继续", "wait_ms": 1500 },
-      { "action": "click", "anchor": "错失机会", "optional": true, "wait_ms": 5000 },
-      { "action": "wait", "wait_ms": 1000 },
-      { "action": "stop_if", "anchors": ["比赛奖励", "错失机会", "全球联赛2025", "继续"] }
+      { "action": "wait", "wait_ms": 10000 },
+      { "action": "click_any", "anchors": ["继续", "错失机会"], "optional": true, "wait_ms": 1500 },
+      { "action": "click_any", "anchors": ["继续", "错失机会"], "optional": true, "wait_ms": 1500 }
     ]
   }
 }

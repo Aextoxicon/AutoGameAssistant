@@ -85,6 +85,10 @@ public sealed record CliOptions(
 
     // run-plan子命令的JSON文件路径
     public string? RunPlanPath { get; init; }
+
+    // 后台job supervisor的内部入口，由aga_job_start生成命令后调用
+    public string? SupervisePlanPath { get; init; }
+    public string? JobDir { get; init; }
 }
 
 //Parse分派与交互菜单共用，改名只改这里
@@ -131,6 +135,8 @@ public static class CliFlags
     public const string Mcp = "--mcp";
     public const string RecoverTemplate = "--recover-template";
     public const string RunPlan = "run-plan";
+    public const string SupervisePlan = "--supervise-plan";
+    public const string JobDir = "--job-dir";
     public const string Init = "--init";
     public const string Name = "--name";
     public const string Force = "--force";
@@ -192,6 +198,8 @@ public static class Cli
         string? recoverTemplate = null;
         string? runPlanPath = null;
         bool runPlanCommand = false;
+        string? supervisePlanPath = null;
+        string? jobDir = null;
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -367,6 +375,12 @@ public static class Cli
                         runPlanPath = "";
                     }
                     break;
+                case CliFlags.SupervisePlan when i + 1 < args.Length:
+                    supervisePlanPath = args[++i];
+                    break;
+                case CliFlags.JobDir when i + 1 < args.Length:
+                    jobDir = args[++i];
+                    break;
                 case CliFlags.Help:
                 case CliFlags.ShortHelp:
                     help = true;
@@ -408,7 +422,9 @@ public static class Cli
             RecordGoal = recordGoal,
             RecordWindow = recordWindow,
             RecoverTemplate = recoverTemplate,
-            RunPlanPath = runPlanPath
+            RunPlanPath = runPlanPath,
+            SupervisePlanPath = supervisePlanPath,
+            JobDir = jobDir
         };
     }
 

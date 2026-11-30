@@ -65,6 +65,7 @@ public sealed class PageActionStep
     public bool Optional { get; set; }
     public string? Expect { get; set; }
     public string? SkipIfPage { get; set; }
+    public List<string> SkipIfPages { get; set; } = [];
     public string? ReturnPage { get; set; }
     public string Selection { get; set; } = "unique";
     public int WaitMs { get; set; }
