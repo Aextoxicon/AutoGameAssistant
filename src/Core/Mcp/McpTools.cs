@@ -128,8 +128,8 @@ public static class McpTools
     // 短词形近歧义大（取消/确定这类）不启用模糊匹配
     private const int MinFuzzyLength = 4;
     private const int MaxAnchorDistance = 1;
-    // 子串匹配至少两个字符，单字太容易撞上一堆无关行
-    private const int MinSubstringLength = 2;
+    // 单字锚点靠唯一子串命中被OCR读错的文字，多处命中仍视为歧义
+    private const int MinSubstringLength = 1;
 
     // 锚点文字到客户区归一化中心，精确等值优先，再唯一子串，最后编辑距离不超过Max的唯一最佳
     // 统一用Fold比对，否则中英混排带空格的OCR行永远等不上
@@ -344,7 +344,8 @@ public sealed record ObserveOutcome(
     string? Snapshot,
     string? SnapshotError,
     FrameSignal? Signal = null,
-    PageRecognition? Page = null);
+    PageRecognition? Page = null,
+    RoiFrame? Frame = null);
 
 // 帧内取色结果，Pct是裁剪后的实际区域，Sample含HSV区间与纯度
 public sealed record PickOutcome(

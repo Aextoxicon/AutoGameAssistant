@@ -1,0 +1,214 @@
+{
+  "window": "少女前线2",
+  "pages": {
+    "story_page": {
+      "anchors": ["剧情模式", "直播重连世界海"]
+    },
+    "detail": {
+      "anchors": ["推荐等级", "挑战目标", "敌方单位", "特殊奖励"]
+    },
+    "home": {
+      "anchors": ["指挥官等级", "战役推进"]
+    },
+    "xunlu": {
+      "anchors": ["远航巡录", "沿途行动"]
+    },
+    "comm": {
+      "anchors": ["通信", "REC"]
+    },
+    "battle_start_page": {
+      "anchors": ["部署人形", "作战效能"]
+    },
+    "battle_done": {
+      "anchors": ["任务完成", "作战胜利", "战斗胜利", "胜利"]
+    },
+    "battle_result": {
+      "anchors": ["作战奖励", "伤害统计", "继续前进"]
+    }
+  },
+  "global_clicks": [
+    {
+      "anchors": ["全部跳过"],
+      "delay_ms": 1500,
+      "cooldown_ms": 3000
+    },
+    {
+      "anchors": ["点击空白处关闭", "点击任意位置关闭"],
+      "delay_ms": 1500,
+      "cooldown_ms": 4000
+    }
+  ],
+  "start_steps": [
+    {
+      "action": "click",
+      "anchor": "巡录",
+      "wait_ms": 3000
+    },
+    {
+      "action": "click_any",
+      "anchors": ["开启远航"],
+      "optional": true,
+      "wait_ms": 2000
+    },
+    {
+      "action": "click",
+      "anchor": "沿途行动",
+      "wait_ms": 3000
+    },
+    {
+      "action": "click_any",
+      "anchors": ["一键领取"],
+      "optional": true,
+      "wait_ms": 2000
+    },
+    {
+      "action": "click_at",
+      "at_pct": [0.868, 0.942],
+      "wait_ms": 2000
+    },
+    {
+      "action": "click_any",
+      "anchors": ["确认"],
+      "optional": true,
+      "wait_ms": 2500
+    },
+    {
+      "action": "click",
+      "anchor": "远航巡录",
+      "wait_ms": 2500
+    },
+    {
+      "action": "click_any",
+      "anchors": ["一键领取"],
+      "optional": true,
+      "wait_ms": 2500
+    },
+    {
+      "action": "click_any",
+      "anchors": ["确认"],
+      "optional": true,
+      "wait_ms": 2500
+    },
+    {
+      "action": "click_at",
+      "at_pct": [0.263, 0.364],
+      "wait_ms": 1000
+    },
+    {
+      "action": "click_at",
+      "at_pct": [0.601, 0.720],
+      "wait_ms": 2000
+    },
+    {
+      "action": "click_any",
+      "anchors": ["点击空白处关闭"],
+      "optional": true,
+      "wait_ms": 2000
+    },
+    {
+      "action": "click_at",
+      "at_pct": [0.030, 0.046],
+      "wait_ms": 2500
+    },
+    {
+      "action": "click_at",
+      "at_pct": [0.101, 0.159],
+      "wait_ms": 3000
+    },
+    {
+      "action": "click",
+      "anchor": "剧情模式",
+      "wait_ms": 2500
+    },
+    {
+      "action": "click_at",
+      "at_pct": [0.327, 0.488],
+      "wait_ms": 2500
+    },
+    {
+      "action": "wait",
+      "wait_ms": 500,
+      "expect": "detail",
+      "timeout_ms": 15000
+    },
+    {
+      "action": "click_at",
+      "at_pct": [0.868, 0.935],
+      "wait_ms": 4000
+    },
+    {
+      "action": "click_at",
+      "at_pct": [0.93, 0.04],
+      "interval_ms": 1000,
+      "timeout_ms": 90000,
+      "expect_any": ["comm", "battle_start_page"],
+      "wait_ms": 1500
+    },
+    {
+      "action": "click_at",
+      "at_pct": [0.5, 0.5],
+      "interval_ms": 800,
+      "timeout_ms": 120000,
+      "expect": "battle_start_page",
+      "wait_ms": 1500
+    },
+    {
+      "action": "click_at",
+      "at_pct": [0.5, 0.911],
+      "wait_ms": 6000
+    },
+    {
+      "action": "wait",
+      "wait_ms": 1000,
+      "expect": "battle_done",
+      "timeout_ms": 300000
+    },
+    {
+      "action": "click_at",
+      "at_pct": [0.5, 0.5],
+      "wait_ms": 2000
+    },
+    {
+      "action": "click_at",
+      "at_pct": [0.93, 0.04],
+      "interval_ms": 1000,
+      "timeout_ms": 90000,
+      "expect_any": ["battle_result", "story_page"],
+      "wait_ms": 1500
+    },
+    {
+      "action": "click_any",
+      "anchors": ["确认"],
+      "optional": true,
+      "wait_ms": 2500
+    },
+    {
+      "action": "wait",
+      "wait_ms": 1000,
+      "expect": "story_page",
+      "timeout_ms": 120000
+    },
+    {
+      "action": "click_any",
+      "anchors": ["一键领取", "领取全部", "确认"],
+      "optional": true,
+      "wait_ms": 1500
+    },
+    {
+      "action": "click_any",
+      "anchors": ["点击空白处关闭", "点击任意位置关闭"],
+      "optional": true,
+      "wait_ms": 1500
+    },
+    {
+      "action": "click_at",
+      "at_pct": [0.030, 0.046],
+      "wait_ms": 2500
+    },
+    {
+      "action": "click_at",
+      "at_pct": [0.030, 0.046],
+      "wait_ms": 2500
+    }
+  ]
+}

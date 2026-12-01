@@ -43,6 +43,7 @@ public static class PageActionCompiler
         }
         ValidateSteps(plan.StartSteps, plan.Pages, "start_steps", errors, false);
         ValidateGlobalClicks(plan, errors);
+        ValidateGlobalPixels(plan, errors);
         ValidateGlobalKeys(plan, errors);
         if (plan.Loop is not null)
         {
@@ -84,6 +85,48 @@ public static class PageActionCompiler
             if (rule.CooldownMs is < 0 or > 600000)
             {
                 errors.Add($"{at}.cooldown_ms 必须在 0~600000");
+            }
+            if (rule.DelayMs is < 0 or > 600000)
+            {
+                errors.Add($"{at}.delay_ms 必须在 0~600000");
+            }
+            foreach (string page in rule.ExcludePages)
+            {
+                if (!plan.Pages.ContainsKey(page)) { errors.Add($"{at}.exclude_pages 页面不存在: {page}"); }
+            }
+        }
+    }
+
+    private static void ValidateGlobalPixels(PageActionPlan plan, List<string> errors)
+    {
+        for (int i = 0; i < plan.GlobalPixels.Count; i++)
+        {
+            GlobalPixelRule rule = plan.GlobalPixels[i];
+            string at = $"global_pixels[{i}]";
+            if (rule.RegionPct is not { Length: 4 })
+            {
+                errors.Add($"{at}.region_pct 必须是 [x,y,w,h]");
+            }
+            else if (rule.RegionPct.Any(v => v is < 0 or > 1)
+                || rule.RegionPct[2] <= 0 || rule.RegionPct[3] <= 0
+                || rule.RegionPct[0] + rule.RegionPct[2] > 1
+                || rule.RegionPct[1] + rule.RegionPct[3] > 1)
+            {
+                errors.Add($"{at}.region_pct 坐标需在 0~1 且矩形不越界");
+            }
+            if (rule.HsvMin is not { Length: 3 } || rule.HsvMax is not { Length: 3 })
+            {
+                errors.Add($"{at}.hsv_min/hsv_max 必须是三元组");
+            }
+            else if (rule.HsvMin.Concat(rule.HsvMax).Any(v => v < 0 || v > 1))
+            {
+                errors.Add($"{at}.hsv_min/hsv_max 分量需在 0~1");
+            }
+            if (rule.MinRatio is < 0 or > 1) { errors.Add($"{at}.min_ratio 必须在 0~1"); }
+            if (rule.CooldownMs is < 0 or > 600000) { errors.Add($"{at}.cooldown_ms 必须在 0~600000"); }
+            if (rule.AtPct is not { Length: 2 } || rule.AtPct.Any(v => v < 0 || v > 1))
+            {
+                errors.Add($"{at}.at_pct 必须是 0~1 的两个坐标");
             }
             foreach (string page in rule.ExcludePages)
             {
@@ -135,7 +178,7 @@ public static class PageActionCompiler
         {
             PageActionStep step = steps[i];
             string at = $"{path}[{i}]";
-            if (step.Action is not ("click" or "click_any" or "click_at" or "press" or "back" or "next" or "wait" or "stop_if" or "skip_iteration_if"))
+            if (step.Action is not ("click" or "click_any" or "click_at" or "click_if" or "press" or "back" or "next" or "wait" or "stop_if" or "skip_iteration_if"))
             {
                 errors.Add($"{at}.action 不支持: {step.Action}");
             }
@@ -184,6 +227,22 @@ public static class PageActionCompiler
             {
                 errors.Add($"{at} 缺少 anchors");
             }
+            if (step.Action == "click_if")
+            {
+                if (string.IsNullOrWhiteSpace(step.Anchor)
+                    && (step.Anchors.Count == 0 || step.Anchors.Any(string.IsNullOrWhiteSpace)))
+                {
+                    errors.Add($"{at}.click_if 缺少 anchor 或 anchors");
+                }
+                if (step.AtPct is not { Length: 2 })
+                {
+                    errors.Add($"{at}.click_if 缺少 at_pct 或长度不为2");
+                }
+                else if (step.AtPct.Any(v => v is < 0 or > 1))
+                {
+                    errors.Add($"{at}.at_pct 坐标必须在 0~1");
+                }
+            }
             if (step.Action is "press" or "next" && string.IsNullOrWhiteSpace(step.Key))
             {
                 errors.Add($"{at} 缺少 key");
@@ -191,6 +250,14 @@ public static class PageActionCompiler
             if (step.Expect is not null && !pages.ContainsKey(step.Expect))
             {
                 errors.Add($"{at}.expect 页面不存在: {step.Expect}");
+            }
+            foreach (string page in step.ExpectAny)
+            {
+                if (!pages.ContainsKey(page)) { errors.Add($"{at}.expect_any 页面不存在: {page}"); }
+            }
+            foreach (string page in step.TimeoutExpectAny)
+            {
+                if (!pages.ContainsKey(page)) { errors.Add($"{at}.timeout_expect_any 页面不存在: {page}"); }
             }
             if (step.SkipIfPage is not null && !pages.ContainsKey(step.SkipIfPage))
             {
@@ -226,8 +293,8 @@ public static class PageActionCompiler
             }
             if (step.IntervalMs > 0)
             {
-                if (step.Action is not ("press" or "next")) { errors.Add($"{at}.interval_ms 仅支持 press/next"); }
-                if (step.Expect is null) { errors.Add($"{at}.interval_ms 需要配合 expect"); }
+                if (step.Action is not ("press" or "next" or "click_at")) { errors.Add($"{at}.interval_ms 仅支持 press/next/click_at"); }
+                if (step.Expect is null && step.ExpectAny.Count == 0) { errors.Add($"{at}.interval_ms 需要配合 expect 或 expect_any"); }
             }
         }
     }

@@ -15,7 +15,7 @@
     },
     "car_detail": {
       "anchors": ["性能分", "适用联赛", "最大速度", "开始"],
-      "identity_pct": [0.7, 0.12, 0.28, 0.15]
+      "identity_pct": [0.02, 0.08, 0.28, 0.18]
     },
     "car_unavailable": {
       "anchors": ["跳过"]
@@ -25,58 +25,98 @@
       "identity_pct": [0.05, 0.04, 0.25, 0.13]
     },
     "results": {
-      "anchors": ["获胜者！", "你的排名", "继续"],
+      "anchors": ["获胜者！", "你的排名", "你的用时", "比赛奖励", "已完成比赛", "继"],
       "identity_pct": [0.08, 0.7, 0.82, 0.2]
     },
     "rewards": {
-      "anchors": ["比赛奖励", "已完成比赛", "继续", "观看广告", "错失机会"],
+      "anchors": ["比赛奖励", "已完成比赛", "继", "观看广告", "错失机会"],
       "identity_pct": [0.08, 0.06, 0.9, 0.1]
     }
   },
   "global_clicks": [
     {
-      "anchors": ["错失机会", "继续"],
+      "anchors": ["错失机会", "继"],
       "region_pct": [0.05, 0.55, 0.9, 0.45],
       "cooldown_ms": 1000,
       "exclude_pages": ["race", "car_select", "car_detail"]
+    },
+    {
+      "anchors": ["等待"],
+      "region_pct": [0.25, 0.55, 0.5, 0.25],
+      "cooldown_ms": 5000,
+      "exclude_pages": ["race"]
+    },
+    {
+      "anchors": ["明白了！"],
+      "region_pct": [0.55, 0.7, 0.4, 0.25],
+      "cooldown_ms": 3000
+    }
+  ],
+  "global_pixels": [
+    {
+      "region_pct": [0.85, 0.20, 0.05, 0.07],
+      "hsv_min": [0.99, 0.85, 0.35],
+      "hsv_max": [0.02, 1.0, 1.0],
+      "min_ratio": 0.03,
+      "cooldown_ms": 3000,
+      "at_pct": [0.876, 0.235]
+    },
+    {
+      "region_pct": [0.91, 0.15, 0.05, 0.07],
+      "hsv_min": [0.99, 0.85, 0.35],
+      "hsv_max": [0.02, 1.0, 1.0],
+      "min_ratio": 0.03,
+      "cooldown_ms": 3000,
+      "at_pct": [0.93, 0.175]
     }
   ],
   "global_keys": [
     { "anchors": ["连接失败"], "key": "Escape", "cooldown_ms": 5000 },
+    { "anchors": ["完成任务来收集"], "key": "Escape", "cooldown_ms": 5000 },
     { "anchors": ["通行证"], "key": "Escape", "cooldown_ms": 10000,
       "region_pct": [0.2, 0.2, 0.6, 0.6] }
   ],
   "start_steps": [
     { "action": "wait", "wait_ms": 800 },
     { "action": "click_any", "anchors": ["继续", "错失机会"], "optional": true, "wait_ms": 1500 },
-    { "action": "click_any", "anchors": ["赛季系列赛"], "optional": true, "wait_ms": 1500 },
-    { "action": "click", "anchor": "做好准备", "skip_if_pages": ["car_select", "car_detail"], "expect": "car_select", "wait_ms": 500, "timeout_ms": 10000 },
-    { "action": "back", "expect": "car_select", "skip_if_pages": ["car_select", "season"], "back_pct": [0.91, 0.96], "timeout_ms": 10000 }
+    { "action": "wait", "wait_ms": 1000 },
+    { "action": "click_any", "anchors": ["继续", "错失机会"], "optional": true, "wait_ms": 1500 },
+    { "action": "wait", "wait_ms": 1000 },
+    { "action": "click_any", "anchors": ["继续", "错失机会"], "optional": true, "wait_ms": 1500 },
+    { "action": "click_any", "anchors": ["赛季系列赛"], "optional": true, "skip_if_page": "season", "expect": "season", "wait_ms": 1500, "timeout_ms": 12000 },
+    { "action": "click", "anchor": "做好准备", "skip_if_pages": ["car_select", "car_detail"], "expect": "car_select", "wait_ms": 1500, "timeout_ms": 10000 },
+    { "action": "click_if", "anchors": ["免费", "免费试驾"], "unless": true, "skip_if_page": "car_detail", "at_pct": [0.663, 0.145], "wait_ms": 600 },
+    { "action": "click_any", "anchors": ["免费", "免费试驾"], "selection": "first", "skip_if_page": "car_detail", "expect": "car_detail", "wait_ms": 500, "timeout_ms": 12000 },
+    { "action": "click_if", "anchors": ["跳过"], "at_pct": [0.387, 0.466], "wait_ms": 1000 }
   ],
   "loop": {
-    "page": "car_select",
+    "page": "car_detail",
     "max_iterations": 20,
     "return_to_start": false,
+    "require_advance_change": true,
     "advance_steps": [
-      { "action": "click", "anchor": "做好准备", "skip_if_pages": ["car_select", "car_detail"], "expect": "car_select", "wait_ms": 500, "timeout_ms": 10000 },
-      { "action": "back", "expect": "car_select", "skip_if_pages": ["car_select", "season"], "back_pct": [0.91, 0.96], "timeout_ms": 10000 },
-      { "action": "click_at", "at_pct": [0.937, 0.465] }
+      { "action": "click", "anchor": "做好准备", "skip_if_pages": ["car_select", "car_detail"], "expect": "car_select", "wait_ms": 1500, "timeout_ms": 10000 },
+      { "action": "press", "key": "Enter", "double_press": true, "press_gap_ms": 200, "skip_if_page": "car_detail", "wait_ms": 2500 },
+      { "action": "press", "key": "Enter", "double_press": true, "press_gap_ms": 200, "skip_if_page": "car_detail", "expect": "car_detail", "wait_ms": 2500, "timeout_ms": 15000 },
+      { "action": "click_at", "at_pct": [0.937, 0.465], "expect": "car_detail", "wait_ms": 500 }
     ],
     "steps": [
-      {
-        "action": "press",
-        "key": "Enter",
-        "double_press": true,
-        "press_gap_ms": 200,
-        "wait_ms": 1200
-      },
+      { "action": "wait", "wait_ms": 2000 },
       {
         "action": "skip_iteration_if",
-        "anchors": ["跳过"],
-        "return_page": "car_select",
+        "anchors": ["跳过", "获取图纸", "获得该车辆的图纸以解锁", "获取钥匙！", "获取这辆车的钥匙以解锁"],
+        "return_page": "car_detail",
         "back_pct": [0.91, 0.96]
       },
-      { "action": "click", "anchor": "开始", "expect": "race", "wait_ms": 1000 },
+      { "action": "wait", "wait_ms": 1000 },
+      {
+        "action": "skip_iteration_if",
+        "anchors": ["跳过", "获取图纸", "获得该车辆的图纸以解锁", "获取钥匙！", "获取这辆车的钥匙以解锁"],
+        "return_page": "car_detail",
+        "back_pct": [0.91, 0.96]
+      },
+      { "action": "click_any", "anchors": ["开始", "阡始"], "optional": true, "wait_ms": 500 },
+      { "action": "click_at", "at_pct": [0.885, 0.87], "skip_if_page": "race", "expect": "race", "wait_ms": 1000 },
       { "action": "wait", "wait_ms": 1000, "timeout_ms": 60000, "expect": "race" },
       {
         "action": "press",
@@ -85,12 +125,17 @@
         "press_gap_ms": 500,
         "interval_ms": 600,
         "timeout_ms": 240000,
-        "expect": "results"
+        "expect_any": ["results", "rewards"],
+        "timeout_expect_any": ["car_select", "season", "car_detail"]
       },
-      { "action": "click", "anchor": "继续", "expect": "rewards", "wait_ms": 1000 },
-      { "action": "wait", "wait_ms": 10000 },
-      { "action": "click_any", "anchors": ["继续", "错失机会"], "optional": true, "wait_ms": 1500 },
-      { "action": "click_any", "anchors": ["继续", "错失机会"], "optional": true, "wait_ms": 1500 }
+      { "action": "click_any", "anchors": ["错失机会"], "optional": true, "skip_if_pages": ["car_select", "season", "car_detail"], "wait_ms": 1500 },
+      { "action": "click_any", "anchors": ["继续"], "optional": true, "skip_if_pages": ["car_select", "season", "car_detail"], "wait_ms": 500 },
+      { "action": "click_at", "at_pct": [0.866, 0.88], "skip_if_pages": ["rewards", "car_select", "season", "car_detail"], "expect": "rewards", "wait_ms": 1000 },
+      { "action": "wait", "wait_ms": 2000, "skip_if_pages": ["car_select", "season", "car_detail"] },
+      { "action": "click_any", "anchors": ["继续", "错失机会"], "optional": true, "skip_if_pages": ["car_select", "season", "car_detail"], "wait_ms": 500 },
+      { "action": "click_at", "at_pct": [0.866, 0.88], "skip_if_pages": ["car_select", "season", "car_detail"], "wait_ms": 1000 },
+      { "action": "click_any", "anchors": ["继续", "错失机会"], "optional": true, "skip_if_pages": ["car_select", "season", "car_detail"], "wait_ms": 500 },
+      { "action": "click_at", "at_pct": [0.866, 0.88], "skip_if_pages": ["car_select", "season", "car_detail"], "wait_ms": 1000 }
     ]
   }
 }

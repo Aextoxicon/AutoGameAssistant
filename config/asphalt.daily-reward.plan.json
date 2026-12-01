@@ -18,14 +18,21 @@
       "anchors": ["你获得了这些奖励", "恭喜", "下个免费商品包"]
     }
   },
+  "global_clicks": [
+    {
+      "anchors": ["点击空白处关闭"],
+      "delay_ms": 3000,
+      "cooldown_ms": 5000
+    }
+  ],
   "start_steps": [
     { "action": "click_any", "anchors": ["免费包"], "optional": true },
     { "action": "click_any", "anchors": ["免费"], "optional": true },
     { "action": "click_any", "anchors": ["点击任意位置跳过"], "optional": true },
-    { "action": "click_any", "anchors": ["继续", "返回"], "optional": true },
+    { "action": "click_any", "anchors": ["继续"], "optional": true },
     { "action": "wait", "wait_ms": 1200 },
-    { "action": "click", "anchor": "每日赛事", "expect": "daily_events" },
-    { "action": "click", "anchor": "探索赛事", "expect": "event_list" }
+    { "action": "click", "anchor": "每日赛事", "skip_if_pages": ["daily_events", "event_list"], "expect": "daily_events" },
+    { "action": "click", "anchor": "探索赛事", "skip_if_page": "event_list", "expect": "event_list" }
   ],
   "loop": {
     "page": "event_list",
@@ -40,9 +47,10 @@
       { "action": "wait", "wait_ms": 1200 },
       { "action": "click_any", "anchors": ["点击任意位置跳过"], "optional": true },
       { "action": "wait", "wait_ms": 800 },
-      { "action": "click_any", "anchors": ["继续", "返回"], "optional": true },
+      { "action": "click_any", "anchors": ["继续"], "optional": true },
       { "action": "wait", "wait_ms": 800 },
-      { "action": "back", "expect": "event_list", "back_pct": [0.91, 0.96] }
+      { "action": "click_any", "anchors": ["返回", "返烟"], "optional": true, "wait_ms": 500 },
+      { "action": "click_at", "at_pct": [0.92, 0.98], "skip_if_page": "event_list", "expect": "event_list", "wait_ms": 500 }
     ]
   }
 }

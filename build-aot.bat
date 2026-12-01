@@ -6,8 +6,17 @@ set "PROJ=src\Core\Core.csproj"
 set "PUBDIR=src\Core\bin\Release\net10.0\win-x64\publish"
 set "DIST=dist"
 set "NATIVE=native\wgc_capture\x64\Release\wgc_capture.dll"
+set "VERSION=%~1"
+if not defined VERSION (
+  for /f %%i in ('powershell.exe -NoProfile -Command "(Get-Date).ToString('yyMMdd')"') do set "VERSION=%%i"
+)
+echo %VERSION%| findstr /r "^[0-9][0-9][0-9][0-9][0-9][0-9]$" >nul
+if errorlevel 1 (
+  echo [ERROR] VERSION must be YYMMDD, for example 261130
+  exit /b 1
+)
 
-echo === AOT publish + dist packaging - aga ===
+echo === AOT publish + dist packaging - aga %VERSION% ===
 echo.
 
 where dotnet >nul 2>&1
@@ -24,7 +33,7 @@ if not exist "%NATIVE%" (
 )
 
 echo [1/3] Publishing AOT binary...
-dotnet publish "%PROJ%" -c Release -r win-x64 --nologo
+dotnet publish "%PROJ%" -c Release -r win-x64 --nologo -p:AgaVersion=%VERSION%
 if errorlevel 1 (
   echo [ERROR] dotnet publish failed
   exit /b 1
@@ -60,6 +69,7 @@ if errorlevel 8 (
   echo [ERROR] copy grammar failed
   exit /b 1
 )
+> "%DIST%\version.txt" echo %VERSION%
 
 echo.
 echo === OK ===

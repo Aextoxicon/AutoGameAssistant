@@ -1,0 +1,52 @@
+{
+  "window": "少女前线2",
+  "pages": {
+    "home": {
+      "anchors": ["战役推进", "委托", "编队"]
+    },
+    "orders": {
+      "anchors": ["每日订单", "每日指标", "一键领取", "自主循环"]
+    },
+    "dispatch": {
+      "anchors": ["调度室", "执行循环将自动领取奖励", "开始循环"]
+    }
+  },
+  "global_clicks": [
+    {
+      "anchors": ["确定", "点击空白处关闭", "点击任意位置关闭"],
+      "delay_ms": 1500,
+      "cooldown_ms": 4000
+    }
+  ],
+  "start_steps": [
+    {
+      "action": "click",
+      "anchor": "委托",
+      "expect": "orders",
+      "wait_ms": 1800
+    },
+    {
+      "action": "click_any",
+      "anchors": ["一键领取", "领取全部"],
+      "optional": true,
+      "wait_ms": 1500
+    },
+    {
+      "action": "click",
+      "anchor": "自主循环",
+      "expect": "dispatch",
+      "wait_ms": 1500
+    },
+    {
+      "action": "click",
+      "anchor": "开始循环",
+      "wait_ms": 1500
+    },
+    {
+      "action": "click_any",
+      "anchors": ["确认"],
+      "optional": true,
+      "wait_ms": 2500
+    }
+  ]
+}

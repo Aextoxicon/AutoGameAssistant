@@ -54,6 +54,26 @@ public class McpTests
     }
 
     [Fact]
+    public void AnchorPct_SingleCharMatchesOcrMisread()
+    {
+        var lines = new List<OcrLine> { Line("继 体", 600, 400, 40, 20) };
+        (double Cx, double Cy)? pct = McpTools.AnchorPct(lines, "继", 800, 600);
+        Assert.NotNull(pct);
+        Assert.Equal(0.775, pct!.Value.Cx, 4);
+    }
+
+    [Fact]
+    public void AnchorPct_SingleCharRejectsAmbiguous()
+    {
+        var lines = new List<OcrLine>
+        {
+            Line("继体", 100, 100, 40, 20),
+            Line("继先", 100, 140, 40, 20)
+        };
+        Assert.Null(McpTools.AnchorPct(lines, "继", 800, 600));
+    }
+
+    [Fact]
     public void PickFromFrame_ReturnsPctAndHsv()
     {
         RoiFrame frame = SolidFrame(20, 20, 255, 0, 0);

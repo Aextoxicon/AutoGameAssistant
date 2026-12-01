@@ -107,7 +107,7 @@ internal sealed class WindowObservationService
             ? null
             : PageMatcher.Match(lines, config.Pages, config.CoordinateTable, frame.Width, frame.Height);
         return new ObserveOutcome(
-            frame.Width, frame.Height, lines, snapshot, snapshotError, signal, page);
+            frame.Width, frame.Height, lines, snapshot, snapshotError, signal, page, frame);
     }
 
     private Entry? GetEntry(IntPtr hwnd)

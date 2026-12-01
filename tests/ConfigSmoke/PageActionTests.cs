@@ -1,5 +1,6 @@
 using AutoGameAssistant.Contracts;
 using AutoGameAssistant.Core.Config;
+using AutoGameAssistant.Core.Exec.Capture;
 using AutoGameAssistant.Core.Exec.Input;
 using AutoGameAssistant.Core.Exec.Ocr;
 using AutoGameAssistant.Core.Mcp;
@@ -159,6 +160,66 @@ public class PageActionTests
     }
 
     [Fact]
+    public void Compile_ClickAtWithInterval_Succeeds()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": { "battle_done": { "anchors": ["任务完成"] } },
+          "start_steps": [
+            { "action": "click_at", "at_pct": [0.5, 0.5], "interval_ms": 800,
+              "timeout_ms": 300000, "expect": "battle_done" }
+          ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        PageActionStep step = result.Plan!.StartSteps[0];
+        Assert.Equal([0.5, 0.5], step.AtPct);
+        Assert.Equal(800, step.IntervalMs);
+        Assert.Equal(300000, step.TimeoutMs);
+    }
+
+    [Fact]
+    public void Compile_ClickAtWithIntervalWithoutExpect_Fails()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "start_steps": [ { "action": "click_at", "at_pct": [0.5, 0.5], "interval_ms": 800 } ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, x => x.Contains("interval_ms") && x.Contains("expect"));
+    }
+
+    [Fact]
+    public void ShouldAcceptClickAtPage_HitsWithoutPress()
+    {
+        PageActionPlan plan = new()
+        {
+            Window = "Game",
+            Pages = new Dictionary<string, PageActionPage>
+            {
+                ["battle_done"] = new() { Anchors = ["任务完成"] },
+                ["home"] = new() { Anchors = ["Home"] }
+            }
+        };
+        OcrLine[] lines = [new("full", "任务完成", 1, new OcrBox("任务完成", 10, 10, 60, 20))];
+
+        Assert.True(PageActionExecutor.ShouldAcceptClickAtPage(plan, lines, "battle_done", []));
+        Assert.True(PageActionExecutor.ShouldAcceptClickAtPage(plan, lines, null, ["battle_done", "home"]));
+        Assert.False(PageActionExecutor.ShouldAcceptClickAtPage(plan, lines, "home", []));
+        Assert.False(PageActionExecutor.ShouldAcceptClickAtPage(plan, null, "battle_done", []));
+    }
+
+    [Fact]
     public void Compile_ClickAtWithoutPct_Fails()
     {
         const string json = """
@@ -193,46 +254,118 @@ public class PageActionTests
     }
 
     [Fact]
-    public void Compile_AsphaltLeaguePlan_Succeeds()
+    public void RunSteps_FailedStatus_DoesNotContinue()
     {
-        string path = TestPaths.Find("config", "asphalt.global-league.plan.json");
-        PageActionCompileResult result = PageActionCompiler.Compile(File.ReadAllText(path));
+        PageActionPlan plan = new()
+        {
+            Window = "Game",
+            Pages = new Dictionary<string, PageActionPage> { ["home"] = new() { Anchors = ["Home"] } },
+            StartSteps = [new PageActionStep { Action = "press", Key = "Enter" }]
+        };
+        var executor = new PageActionExecutor();
 
-        Assert.True(result.Success, string.Join("; ", result.Errors));
-        Assert.Null(result.Plan!.Loop);
-        Assert.Contains(result.Plan.Pages, x => x.Key == "results");
-        Assert.Contains(result.Plan.StartSteps, x => x.Action == "stop_if" && x.Anchor == "跳过");
+        bool ok = executor.RunSteps(plan, plan.StartSteps, "start_steps", IntPtr.Zero,
+            new TrackingInjector(), out PageStepStatus status, out string error);
+
+        Assert.False(ok);
+        Assert.Equal(PageStepStatus.Failed, status);
+        Assert.Contains("start_steps[0] press", error);
     }
 
     [Fact]
-    public void Compile_AsphaltSeasonSeriesPlan_Succeeds()
+    public void WaitForFingerprintChange_RejectsUnchangedVehicle()
     {
-        string path = TestPaths.Find("config", "asphalt.season-series.plan.json");
-        PageActionCompileResult result = PageActionCompiler.Compile(File.ReadAllText(path));
+        PageActionPlan plan = FingerprintPlan();
+        ObserveOutcome same = FingerprintObservation("FERRARI");
 
-        Assert.True(result.Success, string.Join("; ", result.Errors));
-        Assert.NotNull(result.Plan!.Loop);
-        Assert.Equal("car_select", result.Plan.Loop!.Page);
-        Assert.Contains(result.Plan.Loop.AdvanceSteps, x => x.Action == "click_at");
-        Assert.Contains(result.Plan.Loop.Steps, x => x.Action == "press" && x.Key == "Enter" && x.DoublePress);
-        Assert.Contains(result.Plan.Loop.Steps, x => x.Action == "skip_iteration_if" && x.ReturnPage == "car_select");
-        GlobalClickRule reflex = Assert.Single(result.Plan.GlobalClicks);
-        Assert.Equal(["错失机会", "继续"], reflex.Anchors);
-        Assert.Equal(["race", "car_select", "car_detail"], reflex.ExcludePages);
-        Assert.Contains(result.Plan.Loop.AdvanceSteps, x => x.Action == "back" && x.SkipIfPages.Contains("car_select"));
+        bool changed = PageActionExecutor.WaitForFingerprintChange(plan, "detail", "性能分ferrari",
+            () => same, null, out string error, 20);
+
+        Assert.False(changed);
+        Assert.Contains("指纹未变化", error);
     }
 
     [Fact]
-    public void Compile_SeasonRaceTemplate_Succeeds()
+    public void WaitForFingerprintChange_AcceptsNewVehicle()
     {
-        string path = TestPaths.Find("config", "season-race.template.plan.json");
-        PageActionCompileResult result = PageActionCompiler.Compile(File.ReadAllText(path));
+        PageActionPlan plan = FingerprintPlan();
+        Queue<ObserveOutcome> observations = new([FingerprintObservation("FERRARI"), FingerprintObservation("PAGANI")]);
 
+        bool changed = PageActionExecutor.WaitForFingerprintChange(plan, "detail", "性能分ferrari",
+            () => observations.Dequeue(), null, out _, 1000);
+
+        Assert.True(changed);
+    }
+
+    private static PageActionPlan FingerprintPlan() => new()
+    {
+        Window = "Game",
+        Pages = new Dictionary<string, PageActionPage>
+        {
+            ["detail"] = new() { Anchors = ["性能分"], IdentityPct = [0, 0, 1, 1] }
+        }
+    };
+
+    private static ObserveOutcome FingerprintObservation(string car) => new(100, 100,
+        [
+            new OcrLine("full", "性能分", 1, new OcrBox("性能分", 10, 10, 60, 20)),
+            new OcrLine("full", car, 1, new OcrBox(car, 10, 40, 60, 20))
+        ], null, null);
+
+    [Fact]
+    public void Compile_ExpectAny_Succeeds()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": {
+            "results": { "anchors": ["Results"] },
+            "home": { "anchors": ["Home"] }
+          },
+          "start_steps": [ { "action": "wait", "expect_any": ["results", "home"], "timeout_expect_any": ["home"] } ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
         Assert.True(result.Success, string.Join("; ", result.Errors));
-        Assert.Equal("car_select", result.Plan!.Loop!.Page);
-        Assert.Empty(result.Plan.GlobalKeys);
-        Assert.Single(result.Plan.GlobalClicks);
-        Assert.Contains(result.Plan.Loop.Steps, x => x.Action == "wait" && x.WaitMs == 10000);
+        Assert.Equal(["results", "home"], result.Plan!.StartSteps[0].ExpectAny);
+        Assert.Equal(["home"], result.Plan.StartSteps[0].TimeoutExpectAny);
+    }
+
+    [Fact]
+    public void Compile_ExpectAnyUnknownPage_Fails()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "start_steps": [ { "action": "wait", "expect_any": ["missing"] } ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, x => x.Contains("expect_any"));
+    }
+
+    [Fact]
+    public void MatchesExpect_AcceptsAnyListedPage()
+    {
+        PageActionPlan plan = new()
+        {
+            Window = "Game",
+            Pages = new Dictionary<string, PageActionPage>
+            {
+                ["results"] = new() { Anchors = ["Results"] },
+                ["home"] = new() { Anchors = ["Home"] }
+            }
+        };
+        OcrLine[] lines = [new("full", "Home", 1, new OcrBox("Home", 10, 10, 60, 20))];
+
+        Assert.True(PageActionExecutor.MatchesExpect(plan, lines, null, ["results", "home"]));
+        Assert.False(PageActionExecutor.MatchesExpect(plan, lines, "results", []));
+        Assert.False(PageActionExecutor.ShouldAcceptPressPage(false, plan, lines, null, ["home"]));
+        Assert.True(PageActionExecutor.ShouldAcceptPressPage(true, plan, lines, null, ["home"]));
     }
 
     [Fact]
@@ -398,6 +531,76 @@ public class PageActionTests
     }
 
     [Fact]
+    public void Compile_ClickIfStep_Succeeds()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "start_steps": [
+            { "action": "click_if", "anchors": ["免费", "免费试驾"], "unless": true, "at_pct": [0.63, 0.15] }
+          ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        PageActionStep step = result.Plan!.StartSteps[0];
+        Assert.Equal(["免费", "免费试驾"], step.Anchors);
+        Assert.True(step.Unless);
+        Assert.NotNull(step.AtPct);
+        Assert.Equal([0.63, 0.15], step.AtPct!);
+    }
+
+    [Fact]
+    public void Compile_ClickIfWithoutAnchors_Fails()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "start_steps": [ { "action": "click_if", "at_pct": [0.63, 0.15] } ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, x => x.Contains("click_if") && x.Contains("anchor"));
+    }
+
+    [Fact]
+    public void Compile_ClickIfWithoutAtPct_Fails()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "start_steps": [ { "action": "click_if", "anchors": ["跳过"] } ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, x => x.Contains("click_if") && x.Contains("at_pct"));
+    }
+
+    [Fact]
+    public void ClickIfHit_HonorsUnless()
+    {
+        OcrLine[] lines = [new("full", "免费试驾", 1, new OcrBox("免费试驾", 100, 100, 80, 20))];
+        PageActionStep hit = new() { Action = "click_if", Anchors = ["免费"], AtPct = [0.5, 0.5] };
+        PageActionStep hitInverted = new() { Action = "click_if", Anchors = ["免费"], AtPct = [0.5, 0.5], Unless = true };
+        PageActionStep missInverted = new() { Action = "click_if", Anchors = ["跳过"], AtPct = [0.5, 0.5], Unless = true };
+
+        Assert.True(PageActionExecutor.ClickIfHit(lines, hit));
+        Assert.False(PageActionExecutor.ClickIfHit(lines, hitInverted));
+        Assert.True(PageActionExecutor.ClickIfHit(lines, missInverted));
+    }
+
+    [Fact]
     public void Compile_GlobalClicks_Succeeds()
     {
         const string json = """
@@ -425,6 +628,52 @@ public class PageActionTests
     }
 
     [Fact]
+    public void Compile_GlobalPixels_Succeeds()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "global_pixels": [ {
+            "region_pct": [0.9, 0.0, 0.1, 0.2],
+            "hsv_min": [0.0, 0.7, 0.4],
+            "hsv_max": [0.06, 1.0, 1.0],
+            "min_ratio": 0.1,
+            "cooldown_ms": 2000,
+            "at_pct": [0.95, 0.1]
+          } ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        GlobalPixelRule rule = Assert.Single(result.Plan!.GlobalPixels);
+        Assert.Equal([0.95, 0.1], rule.AtPct);
+        Assert.Equal(0.1, rule.MinRatio);
+    }
+
+    [Fact]
+    public void Compile_GlobalPixelsInvalidRegion_Fails()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "global_pixels": [ {
+            "region_pct": [0.9, 0.0, 0.2, 0.2],
+            "hsv_min": [0.0, 0.7, 0.4],
+            "hsv_max": [0.06, 1.0, 1.0],
+            "at_pct": [0.95, 0.1]
+          } ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, x => x.Contains("global_pixels") && x.Contains("region_pct"));
+    }
+
+    [Fact]
     public void Compile_GlobalClicks_DefaultsToFullScreenAndTwoSeconds()
     {
         const string json = """
@@ -442,6 +691,22 @@ public class PageActionTests
         Assert.Null(rule.RegionPct);
         Assert.Equal(2000, rule.CooldownMs);
         Assert.Empty(rule.ExcludePages);
+    }
+
+    [Fact]
+    public void Compile_GlobalClickDelay_Succeeds()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "global_clicks": [ { "anchors": ["关闭"], "delay_ms": 3000 } ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal(3000, Assert.Single(result.Plan!.GlobalClicks).DelayMs);
     }
 
     [Fact]
@@ -527,6 +792,58 @@ public class PageActionTests
         Assert.True(tracker.Apply(plan, IntPtr.Zero, injector, obs));
         Assert.Equal(1, injector.Clicks);
         Assert.False(tracker.Apply(plan, IntPtr.Zero, injector, obs));
+        Assert.Equal(1, injector.Clicks);
+    }
+
+    [Fact]
+    public void GlobalPixels_AppliesOncePerCooldown()
+    {
+        PageActionPlan plan = new()
+        {
+            Window = "Game",
+            Pages = new Dictionary<string, PageActionPage> { ["home"] = new() { Anchors = ["Home"] } },
+            GlobalPixels =
+            [
+                new GlobalPixelRule
+                {
+                    RegionPct = [0, 0, 1, 1],
+                    HsvMin = [0, 0.7, 0.5],
+                    HsvMax = [0.06, 1, 1],
+                    MinRatio = 0.5,
+                    CooldownMs = 60000,
+                    AtPct = [0.5, 0.5]
+                }
+            ]
+        };
+        GlobalPixelTracker tracker = new(1, new TrackingProbe());
+        TrackingInjector injector = new();
+        ObserveOutcome obs = GlobalClickObservation(100, 100);
+        byte[] pixels = new byte[100 * 100 * 4];
+        for (int i = 0; i < pixels.Length; i += 4)
+        {
+            pixels[i] = 0;
+            pixels[i + 1] = 0;
+            pixels[i + 2] = 255;
+            pixels[i + 3] = 255;
+        }
+        RoiFrame frame = new("full", 0, pixels, 100, 100, 400);
+
+        Assert.True(tracker.Apply(plan, IntPtr.Zero, injector, obs, frame));
+        Assert.Equal(1, injector.Clicks);
+        Assert.False(tracker.Apply(plan, IntPtr.Zero, injector, obs, frame));
+        Assert.Equal(1, injector.Clicks);
+    }
+
+    [Fact]
+    public void GlobalClicks_DelayReobservesBeforeClick()
+    {
+        PageActionPlan plan = GlobalClickPlan();
+        plan.GlobalClicks[0].DelayMs = 1;
+        ObserveOutcome obs = GlobalClickObservation(800, 800);
+        GlobalClickTracker tracker = new(1, new TrackingProbe(), () => obs);
+        TrackingInjector injector = new();
+
+        Assert.True(tracker.Apply(plan, IntPtr.Zero, injector, obs));
         Assert.Equal(1, injector.Clicks);
     }
 

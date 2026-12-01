@@ -1,5 +1,10 @@
 <Project>
   <PropertyGroup>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <AgaVersion Condition="'$(AgaVersion)' == ''">$([System.DateTime]::UtcNow.ToString('yyMMdd'))</AgaVersion>
+    <Version>$(AgaVersion).0.0</Version>
+    <AssemblyVersion>$([System.String]::Copy('$(AgaVersion)').Substring(0,2)).$([System.String]::Copy('$(AgaVersion)').Substring(2,2)).$([System.String]::Copy('$(AgaVersion)').Substring(4,2)).0</AssemblyVersion>
+    <FileVersion>$(AssemblyVersion)</FileVersion>
+    <InformationalVersion>$(AgaVersion)</InformationalVersion>
   </PropertyGroup>
 </Project>
