@@ -160,6 +160,70 @@ public class PageActionTests
     }
 
     [Fact]
+    public void Compile_DragStep_Succeeds()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": { "phone": { "anchors": ["任务"] } },
+          "start_steps": [
+            { "action": "drag", "from_pct": [0.93, 0.56], "to_pct": [0.74, 0.56],
+              "drag_ms": 500, "expect": "phone" }
+          ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        PageActionStep step = result.Plan!.StartSteps[0];
+        double[]? fromPct = step.FromPct;
+        double[]? toPct = step.ToPct;
+        Assert.NotNull(fromPct);
+        Assert.NotNull(toPct);
+        Assert.Equal([0.93, 0.56], fromPct);
+        Assert.Equal([0.74, 0.56], toPct);
+        Assert.Equal(500, step.DragMs);
+    }
+
+    [Fact]
+    public void Compile_DragWithoutPct_Fails()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": { "phone": { "anchors": ["任务"] } },
+          "start_steps": [ { "action": "drag" } ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, x => x.Contains("from_pct"));
+        Assert.Contains(result.Errors, x => x.Contains("to_pct"));
+    }
+
+    [Fact]
+    public void Compile_DragOutOfRange_Fails()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": { "phone": { "anchors": ["任务"] } },
+          "start_steps": [
+            { "action": "drag", "from_pct": [0.93, 0.56], "to_pct": [1.2, 0.5] }
+          ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, x => x.Contains("to_pct"));
+    }
+
+    [Fact]
     public void Compile_ClickAtWithInterval_Succeeds()
     {
         const string json = """

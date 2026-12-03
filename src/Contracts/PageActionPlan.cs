@@ -90,4 +90,8 @@ public sealed class PageActionStep
     // wait按裸锚点文本轮询:until_gone为真时等锚点消失，否则等锚点出现
     public bool UntilGone { get; set; }
     public double[]? BackPct { get; set; }
+    // drag两端为客户区pct(0~1)
+    public double[]? FromPct { get; set; }
+    public double[]? ToPct { get; set; }
+    public int DragMs { get; set; } = 500;
 }

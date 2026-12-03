@@ -15,7 +15,8 @@ public class SendInputActionSinkTests
         ["zoom_in"] = "WheelUp",
         ["zoom_out"] = "WheelDown",
         ["diagonal"] = "W+D",
-        ["look"] = "MouseMove"
+        ["look"] = "MouseMove",
+        ["swipe"] = "Drag:-0.5,0"
     };
 
     [Theory]
@@ -78,6 +79,157 @@ public class SendInputActionSinkTests
     public void KeyNames_Wheel_RejectsNonWheel(string key)
     {
         Assert.False(KeyNames.TryParseWheel(key, out _));
+    }
+
+    [Theory]
+    [InlineData("Drag:-0.5,0", -0.5, 0)]
+    [InlineData(" drag:0.25,-0.75 ", 0.25, -0.75)]
+    [InlineData("Drag:0,0", 0, 0)]
+    public void KeyNames_Drag_ParsesDelta(string key, double dx, double dy)
+    {
+        Assert.True(KeyNames.TryParseDrag(key, out double px, out double py));
+        Assert.Equal(dx, px, 4);
+        Assert.Equal(dy, py, 4);
+    }
+
+    [Theory]
+    [InlineData("Drag")]
+    [InlineData("Drag:1")]
+    [InlineData("Drag:x,0")]
+    [InlineData("MouseMove")]
+    [InlineData("")]
+    public void KeyNames_Drag_RejectsBadFormat(string key)
+    {
+        Assert.False(KeyNames.TryParseDrag(key, out _, out _));
+    }
+
+    [Theory]
+    [InlineData("Drag:0.93,0.56,0.74,0.56", 0.93, 0.56, 0.74, 0.56)]
+    [InlineData(" drag:0.1,0.2,0.3,0.4 ", 0.1, 0.2, 0.3, 0.4)]
+    public void KeyNames_DragAt_ParsesFixedPoints(
+        string key, double x1, double y1, double x2, double y2)
+    {
+        Assert.True(KeyNames.TryParseDragAt(key, out double a, out double b, out double c, out double d));
+        Assert.Equal(x1, a, 4);
+        Assert.Equal(y1, b, 4);
+        Assert.Equal(x2, c, 4);
+        Assert.Equal(y2, d, 4);
+    }
+
+    [Theory]
+    [InlineData("Drag:-0.5,0")]
+    [InlineData("Drag:1,2,3")]
+    [InlineData("Drag:x,0.5,0.3,0.5")]
+    [InlineData("Drag")]
+    public void KeyNames_DragAt_RejectsBadFormat(string key)
+    {
+        Assert.False(KeyNames.TryParseDragAt(key, out _, out _, out _, out _));
+    }
+
+    [Fact]
+    public void Emit_Drag_UsesSourceAndDelta()
+    {
+        var injector = new FakeInjector();
+        var probe = new DragProbe();
+        var sink = new SendInputActionSink(Target, KeyMap, injector, probe);
+
+        bool sent = sink.Emit(new ActionIntent("swipe", 200, 1, 0.8, 0.5));
+
+        Assert.True(sent);
+        Assert.Equal((800, 500, 300, 500, 200), injector.Drags[0]);
+        Assert.Equal(0.8, probe.Points[0].X, 4);
+        Assert.Equal(0.5, probe.Points[0].Y, 4);
+        Assert.Equal(0.3, probe.Points[1].X, 4);
+        Assert.Equal(0.5, probe.Points[1].Y, 4);
+    }
+
+    [Fact]
+    public void Emit_Drag_WithoutSource_Refuses()
+    {
+        var injector = new FakeInjector();
+        var sink = new SendInputActionSink(Target, KeyMap, injector, new DragProbe());
+
+        Assert.False(sink.Emit(new ActionIntent("swipe", 200)));
+        Assert.Equal("click_target_absent", sink.LastRefusal);
+        Assert.Empty(injector.Drags);
+    }
+
+    [Fact]
+    public void Emit_Drag_PointFailure_Refuses()
+    {
+        var injector = new FakeInjector();
+        var sink = new SendInputActionSink(Target, KeyMap, injector, new DragProbe { AllowPoint = false });
+
+        Assert.False(sink.Emit(new ActionIntent("swipe", 200, 1, 0.8, 0.5)));
+        Assert.Equal("click_out_of_client", sink.LastRefusal);
+        Assert.Empty(injector.Drags);
+    }
+
+    [Fact]
+    public void Emit_Drag_InjectorRefusal_ReportsNoAck()
+    {
+        var injector = new FakeInjector { AcceptDrag = false };
+        var sink = new SendInputActionSink(Target, KeyMap, injector, new DragProbe());
+
+        Assert.False(sink.Emit(new ActionIntent("swipe", 200, 1, 0.8, 0.5)));
+        Assert.Equal("input_no_ack", sink.LastRefusal);
+    }
+
+    private static Dictionary<string, string> PageKeyMap => new(StringComparer.Ordinal)
+    {
+        ["page_next"] = "Drag:0.93,0.56,0.74,0.56"
+    };
+
+    [Fact]
+    public void Emit_DragAt_UsesFixedPointsWithoutClickTarget()
+    {
+        var injector = new FakeInjector();
+        var probe = new DragProbe();
+        var sink = new SendInputActionSink(Target, PageKeyMap, injector, probe);
+
+        bool sent = sink.Emit(new ActionIntent("page_next", 500));
+
+        Assert.True(sent);
+        Assert.Equal((930, 560, 740, 560, 500), injector.Drags[0]);
+        Assert.Equal(0.93, probe.Points[0].X, 4);
+        Assert.Equal(0.56, probe.Points[0].Y, 4);
+        Assert.Equal(0.74, probe.Points[1].X, 4);
+        Assert.Equal(0.56, probe.Points[1].Y, 4);
+    }
+
+    [Fact]
+    public void Emit_DragAt_PointFailure_Refuses()
+    {
+        var injector = new FakeInjector();
+        var keyMap = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["page_next"] = "Drag:0.93,0.56,0.74,0.56"
+        };
+        var sink = new SendInputActionSink(Target, keyMap, injector, new DragProbe { AllowPoint = false });
+
+        Assert.False(sink.Emit(new ActionIntent("page_next", 500)));
+        Assert.Equal("click_out_of_client", sink.LastRefusal);
+        Assert.Empty(injector.Drags);
+    }
+
+    [Fact]
+    public void Emit_DragAt_InjectorRefusal_ReportsNoAck()
+    {
+        var injector = new FakeInjector { AcceptDrag = false };
+        var sink = new SendInputActionSink(Target, PageKeyMap, injector, new DragProbe());
+
+        Assert.False(sink.Emit(new ActionIntent("page_next", 500)));
+        Assert.Equal("input_no_ack", sink.LastRefusal);
+    }
+
+    [Theory]
+    [InlineData(0, 0, 0, 0, 4)]
+    [InlineData(0, 0, 10, 0, 4)]
+    [InlineData(0, 0, 200, 0, 5)]
+    [InlineData(0, 0, 4000, 0, 32)]
+    public void Win32Injector_DragSteps_Clamps(int x1, int y1, int x2, int y2, int expected)
+    {
+        Assert.Equal(expected, Win32KeyInjector.DragSteps(x1, y1, x2, y2));
     }
 
     [Fact]
@@ -319,11 +471,13 @@ public class SendInputActionSinkTests
         public bool AcceptScroll { get; init; } = true;
         public bool AcceptHeld { get; init; } = true;
         public bool AcceptMouseMove { get; init; } = true;
+        public bool AcceptDrag { get; init; } = true;
         public bool Available => true;
         public List<(int Vk, int HoldMs, int Burst)> Sent { get; } = [];
         public List<(int Delta, int Times)> Scrolled { get; } = [];
         public List<(int[] Vks, int HoldMs)> Held { get; } = [];
         public List<(int Dx, int Dy)> Moved { get; } = [];
+        public List<(int X1, int Y1, int X2, int Y2, int Ms)> Drags { get; } = [];
 
         public bool Send(int vk, int holdMs, int burst)
         {
@@ -351,6 +505,33 @@ public class SendInputActionSinkTests
             if (!AcceptMouseMove) { return false; }
             Moved.Add((dx, dy));
             return true;
+        }
+
+        public bool SendDrag(int x1, int y1, int x2, int y2, int ms)
+        {
+            if (!AcceptDrag) { return false; }
+            Drags.Add((x1, y1, x2, y2, ms));
+            return true;
+        }
+    }
+
+    private sealed class DragProbe : IFocusProbe
+    {
+        public bool AllowPoint { get; init; } = true;
+        public int Width { get; init; } = 1000;
+        public int Height { get; init; } = 1000;
+        public List<(double X, double Y)> Points { get; } = [];
+
+        public bool IsAlive(IntPtr target) => true;
+        public bool IsForeground(IntPtr target) => true;
+        public bool IsHeld(int vk) => false;
+
+        public bool TryClientPoint(IntPtr target, double pctX, double pctY, out int screenX, out int screenY)
+        {
+            Points.Add((pctX, pctY));
+            screenX = (int)(pctX * Width);
+            screenY = (int)(pctY * Height);
+            return AllowPoint;
         }
     }
 

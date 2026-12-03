@@ -1,0 +1,45 @@
+{
+  "window": "异环  ",
+  "pages": {
+    "phone1": { "anchors": ["商城", "都市大亨", "环期赏令", "羁遇"] },
+    "phone2": { "anchors": ["探索指南", "多人游戏", "问题反馈", "官方社区"] },
+    "act_gift": { "anchors": ["环期赠礼"] },
+    "shop_manage": { "anchors": ["商铺管理", "提取收益", "补货"] },
+    "pass_main": { "anchors": ["历练奖赏"] },
+    "mail": { "anchors": ["删除已读", "删除"] },
+    "guide": { "anchors": ["阶段奖励", "培养目标", "敌影清剿"] }
+  },
+  "global_clicks": [
+    { "anchors": ["点击空白区域关闭"], "delay_ms": 800, "cooldown_ms": 1500 }
+  ],
+  "start_steps": [
+    { "action": "wait", "wait_ms": 1000 },
+    { "action": "click", "anchor": "活动", "expect": "act_gift", "timeout_ms": 10000, "wait_ms": 1000 },
+    { "action": "click_any", "anchors": ["可领取"], "optional": true, "wait_ms": 2000 },
+    { "action": "click_at", "at_pct": [0.954, 0.057], "expect": "phone1", "timeout_ms": 10000, "wait_ms": 1000 },
+    { "action": "click", "anchor": "都市大亨", "wait_ms": 2000 },
+    { "action": "click", "anchor": "咖舍", "expect": "shop_manage", "timeout_ms": 10000, "wait_ms": 1000 },
+    { "action": "click_any", "anchors": ["提取收益"], "optional": true, "wait_ms": 1500 },
+    { "action": "click_any", "anchors": ["确定"], "optional": true, "wait_ms": 1500 },
+    { "action": "click_at", "at_pct": [0.9719, 0.043], "wait_ms": 2000 },
+    { "action": "click_at", "at_pct": [0.962, 0.043], "expect": "phone1", "timeout_ms": 10000, "wait_ms": 1000 },
+    { "action": "click", "anchor": "环期赏令", "expect": "pass_main", "timeout_ms": 10000, "wait_ms": 1000 },
+    { "action": "click_at", "at_pct": [0.037, 0.313], "wait_ms": 1500 },
+    { "action": "click_any", "anchors": ["全部领取"], "optional": true, "wait_ms": 2000 },
+    { "action": "click_any", "anchors": ["全部领取"], "optional": true, "wait_ms": 2000 },
+    { "action": "click_at", "at_pct": [0.949, 0.05], "expect": "phone1", "timeout_ms": 10000, "wait_ms": 1000 },
+    { "action": "click_at", "at_pct": [0.8688, 0.8741], "expect": "mail", "timeout_ms": 10000, "wait_ms": 1000 },
+    { "action": "click_any", "anchors": ["领取全部"], "optional": true, "wait_ms": 2000 },
+    { "action": "click_at", "at_pct": [0.946, 0.048], "expect": "phone1", "timeout_ms": 10000, "wait_ms": 1000 },
+    { "action": "drag", "from_pct": [0.93, 0.56], "to_pct": [0.74, 0.56], "drag_ms": 500, "expect": "phone2", "timeout_ms": 10000, "wait_ms": 1000 },
+    { "action": "click", "anchor": "探索指南", "expect": "guide", "timeout_ms": 10000, "wait_ms": 1000 },
+    { "action": "click_at", "at_pct": [0.0659, 0.2875], "wait_ms": 1500 },
+    { "action": "click_any", "anchors": ["领取"], "selection": "first", "optional": true, "wait_ms": 2000 },
+    { "action": "drag", "from_pct": [0.85, 0.55], "to_pct": [0.25, 0.55], "drag_ms": 500, "wait_ms": 1000 },
+    { "action": "click_any", "anchors": ["领取"], "selection": "first", "optional": true, "wait_ms": 2000 },
+    { "action": "click_at", "at_pct": [0.356, 0.2356], "wait_ms": 2000 },
+    { "action": "click_at", "at_pct": [0.482, 0.2356], "wait_ms": 2000 },
+    { "action": "click_at", "at_pct": [0.9469, 0.0463], "expect": "phone2", "timeout_ms": 10000, "wait_ms": 1000 },
+    { "action": "press", "key": "Esc", "wait_ms": 1500 }
+  ]
+}

@@ -224,6 +224,43 @@ public class McpTests
     }
 
     [Fact]
+    public void DragAt_SendsBothEndpoints()
+    {
+        var injector = new McpInjector();
+        var probe = new DragMcpProbe();
+        bool ok = McpTools.DragAt(new IntPtr(1), 0.8, 0.5, 0.3, 0.5, 300,
+            probe, injector, out int sx1, out int sy1, out int sx2, out int sy2, out string err);
+
+        Assert.True(ok);
+        Assert.Equal("", err);
+        Assert.Equal((800, 500, 300, 500, 300), injector.LastDrag!.Value);
+        Assert.Equal((800, 500), (sx1, sy1));
+        Assert.Equal((300, 500), (sx2, sy2));
+        Assert.Equal((0.8, 0.5), probe.Points[0]);
+        Assert.Equal((0.3, 0.5), probe.Points[1]);
+    }
+
+    [Fact]
+    public void DragAt_FailsWhenPointConversionFails()
+    {
+        var probe = new DragMcpProbe { AllowPoint = false };
+        bool ok = McpTools.DragAt(new IntPtr(1), 0.8, 0.5, 0.3, 0.5, 300,
+            probe, new McpInjector(), out _, out _, out _, out _, out string err);
+        Assert.False(ok);
+        Assert.Contains("转屏幕坐标", err);
+    }
+
+    [Fact]
+    public void DragAt_FailsWhenSendFails()
+    {
+        var injector = new McpInjector { AcceptDrag = false };
+        bool ok = McpTools.DragAt(new IntPtr(1), 0.8, 0.5, 0.3, 0.5, 300,
+            new DragMcpProbe(), injector, out _, out _, out _, out _, out string err);
+        Assert.False(ok);
+        Assert.Contains("SendInput拖动失败", err);
+    }
+
+    [Fact]
     public void PressKey_MapsVerbThroughKeyMap()
     {
         var injector = new McpInjector();
@@ -655,8 +692,10 @@ public class McpTests
         public bool Accept { get; init; } = true;
         public bool AcceptClick { get; init; } = true;
         public bool AcceptScroll { get; init; } = true;
+        public bool AcceptDrag { get; init; } = true;
         public bool Available => true;
         public (int X, int Y)? LastClick { get; private set; }
+        public (int X1, int Y1, int X2, int Y2, int Ms)? LastDrag { get; private set; }
         public int? LastVk { get; private set; }
         public int SendCount { get; private set; }
         public (int Delta, int Times)? LastScroll { get; private set; }
@@ -677,6 +716,29 @@ public class McpTests
         {
             LastScroll = (delta, times);
             return AcceptScroll;
+        }
+
+        public bool SendDrag(int x1, int y1, int x2, int y2, int ms)
+        {
+            LastDrag = (x1, y1, x2, y2, ms);
+            return AcceptDrag;
+        }
+    }
+
+    private sealed class DragMcpProbe : IFocusProbe
+    {
+        public bool AllowPoint { get; init; } = true;
+        public List<(double X, double Y)> Points { get; } = [];
+        public bool IsAlive(IntPtr target) => true;
+        public bool IsForeground(IntPtr target) => true;
+        public bool IsHeld(int vk) => false;
+
+        public bool TryClientPoint(IntPtr target, double pctX, double pctY, out int screenX, out int screenY)
+        {
+            Points.Add((pctX, pctY));
+            screenX = (int)(pctX * 1000);
+            screenY = (int)(pctY * 1000);
+            return AllowPoint;
         }
     }
 

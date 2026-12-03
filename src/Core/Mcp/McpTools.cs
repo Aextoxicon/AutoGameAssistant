@@ -254,6 +254,63 @@ public static class McpTools
         return true;
     }
 
+    // 标题找窗口后拖动，from/to为客户区pct坐标
+    public static bool Drag(
+        string title,
+        double x1, double y1, double x2, double y2, int ms,
+        IKeyInjector injector,
+        out int sx1, out int sy1, out int sx2, out int sy2,
+        out string error)
+    {
+        sx1 = 0;
+        sy1 = 0;
+        sx2 = 0;
+        sy2 = 0;
+        error = "";
+
+        IntPtr hwnd = WindowFinder.FindByTitleSubstring(title);
+        if (hwnd == IntPtr.Zero)
+        {
+            error = $"未找到窗口(标题含 '{title}')";
+            return false;
+        }
+
+        return DragAt(hwnd, x1, y1, x2, y2, ms, new Win32FocusProbe(), injector,
+            out sx1, out sy1, out sx2, out sy2, out error);
+    }
+
+    // 客户区pct→屏幕坐标→按住左键拖动，不碰窗口查找
+    public static bool DragAt(
+        IntPtr hwnd,
+        double x1, double y1, double x2, double y2, int ms,
+        IFocusProbe probe,
+        IKeyInjector injector,
+        out int sx1, out int sy1, out int sx2, out int sy2,
+        out string error)
+    {
+        sx1 = 0;
+        sy1 = 0;
+        sx2 = 0;
+        sy2 = 0;
+        error = "";
+
+        if (!probe.TryClientPoint(hwnd, x1, y1, out sx1, out sy1)
+            || !probe.TryClientPoint(hwnd, x2, y2, out sx2, out sy2))
+        {
+            error = "锚点pct转屏幕坐标失败";
+            return false;
+        }
+
+        if (!injector.SendDrag(sx1, sy1, sx2, sy2, Math.Max(1, ms)))
+        {
+            error = "SendInput拖动失败";
+            return false;
+        }
+
+        WindowObservationService.Invalidate(hwnd);
+        return true;
+    }
+
     // verb→key_map→SendInput，keyMap为null时只按verb名直发（单字符键）
     public static bool Press(
         string title,

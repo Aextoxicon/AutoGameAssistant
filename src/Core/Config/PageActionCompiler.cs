@@ -178,7 +178,7 @@ public static class PageActionCompiler
         {
             PageActionStep step = steps[i];
             string at = $"{path}[{i}]";
-            if (step.Action is not ("click" or "click_any" or "click_at" or "click_if" or "press" or "back" or "next" or "wait" or "stop_if" or "skip_iteration_if"))
+            if (step.Action is not ("click" or "click_any" or "click_at" or "click_if" or "press" or "back" or "next" or "wait" or "stop_if" or "skip_iteration_if" or "drag"))
             {
                 errors.Add($"{at}.action 不支持: {step.Action}");
             }
@@ -209,6 +209,17 @@ public static class PageActionCompiler
                 else if (step.AtPct.Any(v => v is < 0 or > 1))
                 {
                     errors.Add($"{at}.at_pct 坐标必须在 0~1");
+                }
+            }
+            if (step.Action == "drag")
+            {
+                if (step.FromPct is not { Length: 2 } || step.FromPct.Any(v => v is < 0 or > 1))
+                {
+                    errors.Add($"{at}.from_pct 必须是 0~1 的两个坐标");
+                }
+                if (step.ToPct is not { Length: 2 } || step.ToPct.Any(v => v is < 0 or > 1))
+                {
+                    errors.Add($"{at}.to_pct 必须是 0~1 的两个坐标");
                 }
             }
             if (step.BackPct is { Length: not 2 })

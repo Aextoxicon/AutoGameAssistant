@@ -1,5 +1,6 @@
 using AutoGameAssistant.Core.Config;
 using AutoGameAssistant.Core.Model;
+using System.Globalization;
 using System.Runtime.InteropServices;
 
 namespace AutoGameAssistant.Core.Exec.Input;
@@ -48,6 +49,41 @@ public static class KeyNames
             return true;
         }
         return false;
+    }
+
+    // 拖动写成Drag:dx,dy，dx/dy为归一化位移，终点由起点pct叠加得到
+    public static bool TryParseDrag(string key, out double dx, out double dy)
+    {
+        dx = 0;
+        dy = 0;
+        if (string.IsNullOrWhiteSpace(key)) { return false; }
+        string trimmed = key.Trim();
+        if (!trimmed.StartsWith("Drag:", StringComparison.OrdinalIgnoreCase)) { return false; }
+
+        string[] parts = trimmed[5..].Split(',', StringSplitOptions.TrimEntries);
+        if (parts.Length != 2) { return false; }
+        if (!double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out dx)) { return false; }
+        return double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out dy);
+    }
+
+    // 拖动写成Drag:x1,y1,x2,y2，两端都是客户区pct，翻页等固定起终点动作直接用
+    public static bool TryParseDragAt(string key,
+        out double x1, out double y1, out double x2, out double y2)
+    {
+        x1 = 0;
+        y1 = 0;
+        x2 = 0;
+        y2 = 0;
+        if (string.IsNullOrWhiteSpace(key)) { return false; }
+        string trimmed = key.Trim();
+        if (!trimmed.StartsWith("Drag:", StringComparison.OrdinalIgnoreCase)) { return false; }
+
+        string[] parts = trimmed[5..].Split(',', StringSplitOptions.TrimEntries);
+        if (parts.Length != 4) { return false; }
+        if (!double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out x1)) { return false; }
+        if (!double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out y1)) { return false; }
+        if (!double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out x2)) { return false; }
+        return double.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out y2);
     }
 
     public static bool TryParse(string key, out int vk)
@@ -102,6 +138,9 @@ public interface IKeyInjector
 
     // 鼠标相对移动，dx/dy为像素增量，默认不支持
     bool SendMouseMove(int dx, int dy) => false;
+
+    // 按住左键从A拖到B，ms为总时长，默认不支持
+    bool SendDrag(int x1, int y1, int x2, int y2, int ms) => false;
 }
 
 public interface IFocusProbe
@@ -174,6 +213,47 @@ public sealed class SendInputActionSink : IActionSink
             return Refuse(FailureCodes.NotForeground);
         }
 
+        _keyMap.TryGetValue(action.Verb, out string? key);
+
+        // 固定坐标拖动两端都写死，翻页不依赖点击锚点
+        if (key is not null
+            && KeyNames.TryParseDragAt(key, out double fx1, out double fy1, out double fx2, out double fy2))
+        {
+            if (!_probe.TryClientPoint(_target, fx1, fy1, out int sx, out int sy)
+                || !_probe.TryClientPoint(_target, fx2, fy2, out int ex, out int ey))
+            {
+                return Refuse(FailureCodes.ClickOutOfClient);
+            }
+
+            if (!_injector.SendDrag(sx, sy, ex, ey, Math.Max(1, action.HoldMs)))
+            {
+                return Refuse(FailureCodes.InputNoAck);
+            }
+
+            LastRefusal = "";
+            return true;
+        }
+
+        // 拖动写成Drag:dx,dy，起点沿用点击锚点，终点由位移叠加
+        if (key is not null && KeyNames.TryParseDrag(key, out double ddx, out double ddy))
+        {
+            if (!action.IsClick) { return Refuse(FailureCodes.ClickTargetAbsent); }
+            if (!_probe.TryClientPoint(_target, action.ClickX!.Value, action.ClickY!.Value, out int sx, out int sy)
+                || !_probe.TryClientPoint(_target, action.ClickX.Value + ddx, action.ClickY.Value + ddy,
+                    out int ex, out int ey))
+            {
+                return Refuse(FailureCodes.ClickOutOfClient);
+            }
+
+            if (!_injector.SendDrag(sx, sy, ex, ey, Math.Max(1, action.HoldMs)))
+            {
+                return Refuse(FailureCodes.InputNoAck);
+            }
+
+            LastRefusal = "";
+            return true;
+        }
+
         // 目标位置由决策层按元素框中心算好，这里只负责落到屏幕
         if (action.IsClick)
         {
@@ -192,7 +272,7 @@ public sealed class SendInputActionSink : IActionSink
             return true;
         }
 
-        if (!_keyMap.TryGetValue(action.Verb, out string? key))
+        if (key is null)
         {
             return Refuse(FailureCodes.UnsupportedKey);
         }
@@ -333,6 +413,67 @@ internal sealed class Win32KeyInjector : IKeyInjector
 
         uint written = SendInput(3, inputs, Marshal.SizeOf<Input>());
         return written == 3;
+    }
+
+    // 绝对坐标拖动，先移到A再按下，分步移到B后松开，让游戏识别为拖拽而非点击
+    public bool SendDrag(int x1, int y1, int x2, int y2, int ms)
+    {
+        int left = GetSystemMetrics(SmXVirtualScreen);
+        int top = GetSystemMetrics(SmYVirtualScreen);
+        int width = Math.Max(1, GetSystemMetrics(SmCxVirtualScreen));
+        int height = Math.Max(1, GetSystemMetrics(SmCyVirtualScreen));
+
+        int ax = (int)((x1 - left) * 65535L / width);
+        int ay = (int)((y1 - top) * 65535L / height);
+        int bx = (int)((x2 - left) * 65535L / width);
+        int by = (int)((y2 - top) * 65535L / height);
+        uint moveFlags = MouseEventMove | MouseEventAbsolute | MouseEventVirtualDesk;
+
+        if (!SendMouseAbsolute(ax, ay, moveFlags) || !SendMouseButton(MouseEventLeftDown)) { return false; }
+
+        int steps = DragSteps(x1, y1, x2, y2);
+        int delay = Math.Max(1, ms / steps);
+        bool ok = true;
+        try
+        {
+            for (int i = 1; i <= steps; i++)
+            {
+                Thread.Sleep(delay);
+                int nx = ax + (int)((long)(bx - ax) * i / steps);
+                int ny = ay + (int)((long)(by - ay) * i / steps);
+                if (!SendMouseAbsolute(nx, ny, moveFlags)) { ok = false; break; }
+            }
+        }
+        finally
+        {
+            // 中途失败也要松开，避免左键卡在按下态
+            SendMouseButton(MouseEventLeftUp);
+        }
+
+        return ok;
+    }
+
+    // 步数按距离取，短拖动也有足够采样点，长拖动不至于发几百个事件
+    internal static int DragSteps(int x1, int y1, int x2, int y2)
+    {
+        int dist = Math.Max(Math.Abs(x2 - x1), Math.Abs(y2 - y1));
+        return Math.Clamp(dist / 40, 4, 32);
+    }
+
+    private static bool SendMouseAbsolute(int nx, int ny, uint flags)
+    {
+        var inputs = new Input[1];
+        inputs[0].Type = InputMouse;
+        inputs[0].Union.Mouse = new MouseInput { Dx = nx, Dy = ny, Flags = flags };
+        return SendInput(1, inputs, Marshal.SizeOf<Input>()) == 1;
+    }
+
+    private static bool SendMouseButton(uint flags)
+    {
+        var inputs = new Input[1];
+        inputs[0].Type = InputMouse;
+        inputs[0].Union.Mouse = new MouseInput { Flags = flags };
+        return SendInput(1, inputs, Marshal.SizeOf<Input>()) == 1;
     }
 
     // 先按下再逆序松开，两次SendInput之间保持holdMs

@@ -207,7 +207,7 @@ public sealed class PageActionExecutor
                 if (page is not null && (page == step.SkipIfPage || step.SkipIfPages.Contains(page))) { return PageStepStatus.Continue; }
             }
         }
-        if (step.Action is "click" or "click_any" or "click_at" or "click_if" or "press" or "next" or "back"
+        if (step.Action is "click" or "click_any" or "click_at" or "click_if" or "press" or "next" or "back" or "drag"
             && !EnsureForeground(hwnd, out error))
         {
             return PageStepStatus.Failed;
@@ -321,6 +321,23 @@ public sealed class PageActionExecutor
                 return PageStepStatus.Continue;
             }
             if (!McpTools.ClickAt(hwnd, step.AtPct![0], step.AtPct[1], new Win32FocusProbe(), injector, out _, out _, out error))
+            {
+                return PageStepStatus.Failed;
+            }
+        }
+        else if (step.Action == "drag")
+        {
+            int ms = Math.Clamp(step.DragMs > 0 ? step.DragMs : 500, 1, 10000);
+            if (!McpTools.DragAt(hwnd, step.FromPct![0], step.FromPct[1],
+                    step.ToPct![0], step.ToPct[1], ms,
+                    new Win32FocusProbe(), injector, out _, out _, out _, out _, out error))
+            {
+                return PageStepStatus.Failed;
+            }
+            SleepWithGlobals(plan, hwnd, injector, step.WaitMs);
+            if (step.Expect is not null
+                && !WaitForPage(plan, hwnd, injector, step.Expect, out error,
+                    step.TimeoutMs > 0 ? step.TimeoutMs : 6000))
             {
                 return PageStepStatus.Failed;
             }
