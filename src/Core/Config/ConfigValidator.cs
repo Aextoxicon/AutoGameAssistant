@@ -544,6 +544,12 @@ public static class ConfigValidator
                     errors.Add($"{prefix} 的分支点击目标未声明: {branch.ClickTarget}");
                 }
 
+                if (!string.IsNullOrWhiteSpace(branch.ServoSignal)
+                    && !elementIds.Contains(branch.ServoSignal))
+                {
+                    errors.Add($"{prefix} 的分支伺服信号未声明: {branch.ServoSignal}");
+                }
+
                 foreach (Predicate expect in branch.Expect)
                 {
                     ValidatePredicate(

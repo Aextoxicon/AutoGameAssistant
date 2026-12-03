@@ -11,6 +11,7 @@ public static class FailureCodes
     public const string NotForeground = "not_foreground";
     public const string ClickOutOfClient = "click_out_of_client";
     public const string InputNoAck = "input_no_ack";
+    public const string ServoUnavailable = "servo_unavailable";
     public const string UnsupportedKey = "unsupported_key";
     public const string Throttled = "throttled";
     public const string ExpectUnverifiable = "expect_unverifiable";
@@ -30,7 +31,7 @@ public static class FailureCodes
     public static readonly HashSet<string> Produced = new(StringComparer.Ordinal)
     {
         CaptureLost, OcrUnavailable, EmergencyStop, WindowGone, NotForeground,
-        ClickOutOfClient, InputNoAck, UnsupportedKey, Throttled, ExpectUnverifiable,
+        ClickOutOfClient, InputNoAck, ServoUnavailable, UnsupportedKey, Throttled, ExpectUnverifiable,
         FallbackUnavailable, FallbackExhausted, CircuitBreak,
         TableMiss, MaxTicks, VerbMissing, ClickTargetAbsent, JumpTargetMissing,
         SuspendRequested, ConsecutiveGap

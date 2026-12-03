@@ -116,6 +116,18 @@ public class ObservationCompilerTests
     }
 
     [Fact]
+    public void Compile_SentinelElementCarriesNormalizedCentroid()
+    {
+        PixelHit hit = new("red_alert", 10, 0.5, 480, 270);
+
+        ObservationFrame frame = Compiler().Compile(Evidence(hits: [hit]));
+
+        ObservedElement flash = Assert.Single(frame.Elements, x => x.Id == "red_flash");
+        Assert.Equal(0.25, flash.CentroidX);
+        Assert.Equal(0.25, flash.CentroidY);
+    }
+
+    [Fact]
     public void Compile_AbsentElementsComeAfterPresentOnes()
     {
         ObservationFrame frame = Compiler().Compile(Evidence([Line("继 续", 600, 25)]));

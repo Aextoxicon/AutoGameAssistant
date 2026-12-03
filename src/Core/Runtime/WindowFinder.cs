@@ -67,7 +67,7 @@ internal static class WindowFinder
     private const byte VkMenu = 0x12;
     private const uint KeyEventKeyUp = 2;
 
-    // 最小化的先还原；前台锁拦截时附到当前前台线程，再激活并确认真实切换
+    // 最小化的先还原，前台锁拦截时附到当前前台线程，再激活并确认真实切换
     public static bool TryActivate(IntPtr hwnd)
     {
         if (hwnd == IntPtr.Zero || !IsWindow(hwnd)) { return false; }

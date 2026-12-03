@@ -213,6 +213,7 @@ public sealed class SendInputActionSink : IActionSink
         {
             int dx = (int)Math.Round(action.Dx);
             int dy = (int)Math.Round(action.Dy);
+            if (dx == 0 && dy == 0) { return Refuse(FailureCodes.ServoUnavailable); }
             if (!_injector.SendMouseMove(dx, dy))
             {
                 return Refuse(FailureCodes.InputNoAck);
@@ -334,33 +335,36 @@ internal sealed class Win32KeyInjector : IKeyInjector
         return written == 3;
     }
 
-    // 多键先按下后逆序松开，中间保持holdMs，用一次SendInput提交避免逐条之间的时序漂移
-    public bool SendHeld(int[] vks, int holdMs)
+    // 先按下再逆序松开，两次SendInput之间保持holdMs
+    public bool SendHeld(int[] vks, int holdMs) =>
+        HoldKeys(vks, holdMs, phase => SendHeldPhase(vks, phase), Thread.Sleep);
+
+    // 拆成两拍是为了让保持时间落在按下与松开之间，提交后等待不改变实际按键时长
+    internal static bool HoldKeys(int[] vks, int holdMs, Func<int, bool> sendPhase, Action<int> sleep)
     {
         if (vks.Length == 0) { return false; }
+        if (!sendPhase(0)) { return false; }
+        sleep(Math.Max(1, holdMs));
+        return sendPhase(1);
+    }
 
-        var inputs = new Input[vks.Length * 2];
+    private bool SendHeldPhase(int[] vks, int phase)
+    {
+        var inputs = new Input[vks.Length];
         for (int i = 0; i < vks.Length; i++)
         {
+            int index = phase == 0 ? i : vks.Length - 1 - i;
             ushort scan = (ushort)MapVirtualKeyW((uint)vks[i], 0);
             uint extra = IsExtended(vks[i]) ? KeyEventExtended : 0;
-            inputs[i].Type = InputKeyboard;
-            inputs[i].Union.Keyboard = new KeybdInput
+            inputs[index].Type = InputKeyboard;
+            inputs[index].Union.Keyboard = new KeybdInput
             {
-                VirtualKey = (ushort)vks[i], ScanCode = scan, Flags = extra
-            };
-
-            int up = vks.Length * 2 - 1 - i;
-            inputs[up].Type = InputKeyboard;
-            inputs[up].Union.Keyboard = new KeybdInput
-            {
-                VirtualKey = (ushort)vks[i], ScanCode = scan, Flags = extra | KeyEventKeyUp
+                VirtualKey = (ushort)vks[i], ScanCode = scan,
+                Flags = phase == 0 ? extra : extra | KeyEventKeyUp
             };
         }
 
-        if (SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Input>()) != inputs.Length) { return false; }
-        Thread.Sleep(Math.Max(1, holdMs));
-        return true;
+        return SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Input>()) == inputs.Length;
     }
 
     // 相对位移，dx/dy为像素增量，不归一化到虚拟桌面
@@ -394,28 +398,7 @@ internal sealed class Win32KeyInjector : IKeyInjector
 
     private const uint InputMouse = 0;
 
-    private static bool SendOne(int vk, int holdMs)
-    {
-        ushort scan = (ushort)MapVirtualKeyW((uint)vk, 0);
-        uint extra = IsExtended(vk) ? KeyEventExtended : 0;
-        var inputs = new Input[2];
-
-        inputs[0].Type = InputKeyboard;
-        inputs[0].Union.Keyboard = new KeybdInput { VirtualKey = (ushort)vk, ScanCode = scan, Flags = extra };
-        inputs[1].Type = InputKeyboard;
-        inputs[1].Union.Keyboard = new KeybdInput
-        {
-            VirtualKey = (ushort)vk,
-            ScanCode = scan,
-            Flags = extra | KeyEventKeyUp
-        };
-
-        uint written = SendInput(2, inputs, Marshal.SizeOf<Input>());
-        if (written != 2) { return false; }
-
-        Thread.Sleep(Math.Max(1, holdMs));
-        return true;
-    }
+    private bool SendOne(int vk, int holdMs) => SendHeld([vk], holdMs);
 
     // 不带扩展位会被当成小键盘数字
     private static bool IsExtended(int vk) => vk is 0x25 or 0x26 or 0x27 or 0x28 or 0x2E or 0x24 or 0x23 or 0x21 or 0x22 or 0x2D or 0x2C;

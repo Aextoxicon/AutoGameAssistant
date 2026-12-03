@@ -58,6 +58,24 @@ public static class Evaluate
             return new Decision(null, branch, Decision.Suspend, FailureCodes.VerbMissing);
         }
 
+        double dx = 0;
+        double dy = 0;
+        if (!string.IsNullOrWhiteSpace(branch.ServoSignal))
+        {
+            ObservedElement? servo = elements?.FirstOrDefault(
+                x => x.Id.Equals(branch.ServoSignal, StringComparison.Ordinal));
+            if (servo is null || servo.State != State.Success
+                || servo.CentroidX is not { } cx || servo.CentroidY is not { } cy)
+            {
+                return new Decision(null, branch, Decision.Suspend, FailureCodes.ServoUnavailable);
+            }
+
+            ServoCommand command = new ServoController().SteerNormalized(cx, cy);
+            if (command.InDeadzone) { return new Decision(null, branch, Decision.SameLoop); }
+            dx = command.Dx;
+            dy = command.Dy;
+        }
+
         // 只有move_vec按摇杆占空比触发，其余动作按原子动作上限按住
         int holdMs = verb.Id.Equals(DefaultVerb, StringComparison.Ordinal)
             ? Math.Min(config.Action.Atomic.MaxMs, config.CoordinateTable.MoveVec.PwmMs)
@@ -83,7 +101,8 @@ public static class Evaluate
         }
 
         return new Decision(
-            new ActionIntent(verb.Id, holdMs, verb.Burst, clickX, clickY), branch, Decision.SameLoop);
+            new ActionIntent(verb.Id, holdMs, verb.Burst, clickX, clickY, dx, dy),
+            branch, Decision.SameLoop);
     }
 
     // 未指定环时取第一条verified，保持单环配置与旧测试的行为

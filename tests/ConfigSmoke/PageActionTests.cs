@@ -177,6 +177,7 @@ public class PageActionTests
 
         Assert.True(result.Success, string.Join("; ", result.Errors));
         PageActionStep step = result.Plan!.StartSteps[0];
+        Assert.NotNull(step.AtPct);
         Assert.Equal([0.5, 0.5], step.AtPct);
         Assert.Equal(800, step.IntervalMs);
         Assert.Equal(300000, step.TimeoutMs);

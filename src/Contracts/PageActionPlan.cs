@@ -87,7 +87,7 @@ public sealed class PageActionStep
     public string? ReturnPage { get; set; }
     public string Selection { get; set; } = "unique";
     public int WaitMs { get; set; }
-    // wait按裸锚点文本轮询：until_gone为真时等锚点消失，否则等锚点出现
+    // wait按裸锚点文本轮询:until_gone为真时等锚点消失，否则等锚点出现
     public bool UntilGone { get; set; }
     public double[]? BackPct { get; set; }
 }

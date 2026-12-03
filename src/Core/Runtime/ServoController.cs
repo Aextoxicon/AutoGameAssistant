@@ -3,7 +3,7 @@ namespace AutoGameAssistant.Core.Runtime;
 // 方向向量归一化到[-1,1]，Dx>0目标在右，Dy>0目标在下，落死区时输出0
 public readonly record struct ServoCommand(double Dx, double Dy, bool InDeadzone);
 
-// 视觉伺服的P环节：质心偏离中心的误差映射成方向，进中心死区即停
+// 视觉伺服的P环节:质心偏离中心的误差映射成方向，进中心死区即停
 public sealed class ServoController
 {
     private readonly double _gain;
@@ -14,6 +14,10 @@ public sealed class ServoController
         _gain = Math.Max(0, gain);
         _deadzonePct = Math.Clamp(deadzonePct, 0, 1);
     }
+
+    // 观测层给出的质心已按帧宽高归一到0~1，这里等价于以1×1帧调用Steer
+    public ServoCommand SteerNormalized(double centroidX, double centroidY) =>
+        Steer(centroidX, centroidY, 1, 1);
 
     public ServoCommand Steer(double centroidX, double centroidY, int width, int height)
     {

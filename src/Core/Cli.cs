@@ -86,11 +86,11 @@ public sealed record CliOptions(
     // run-plan子命令的JSON文件路径
     public string? RunPlanPath { get; init; }
 
-    // 后台job supervisor的内部入口，由aga_job_start生成命令后调用
+    // 后台监管任务入口，由aga_job_start生成命令后调用
     public string? SupervisePlanPath { get; init; }
     public string? JobDir { get; init; }
 
-    // 长跑控制：累计完成条目上限与截止时间，二者给定时重复起plan直到满足
+    // 长跑控制:累计完成条目上限与截止时间，二者给定时重复起plan直到满足
     public int? MaxItems { get; init; }
     public string? Until { get; init; }
 }

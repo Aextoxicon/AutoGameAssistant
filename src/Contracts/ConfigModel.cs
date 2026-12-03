@@ -229,6 +229,8 @@ public sealed class BranchDef
     public string Do { get; set; } = "";
     // 指向语义元素id，命中时点该元素框中心，空则本分支不产生点击
     public string ClickTarget { get; set; } = "";
+    // 伺服信号元素id，非空时用该哨兵质心折算动作方向Dx/Dy
+    public string ServoSignal { get; set; } = "";
     // 本分支动作发出后下一帧该看到的结果，空则回落action.atomic.assert_after
     public List<Predicate> Expect { get; set; } = [];
     public string Next { get; set; } = "";

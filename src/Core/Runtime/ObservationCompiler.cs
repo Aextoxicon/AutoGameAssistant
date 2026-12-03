@@ -3,6 +3,7 @@ using System.Text;
 using AutoGameAssistant.Contracts;
 using AutoGameAssistant.Core.Exec.Capture;
 using AutoGameAssistant.Core.Exec.Ocr;
+using AutoGameAssistant.Core.Exec.Pixel;
 
 namespace AutoGameAssistant.Core.Runtime;
 
@@ -32,6 +33,9 @@ public sealed record ObservedElement(
 {
     // 读数元素的数值，null表示本帧没读到数
     public double? Value { get; init; }
+    // 哨兵质心按帧宽高归一到0~1，null表示本帧没有质心证据
+    public double? CentroidX { get; init; }
+    public double? CentroidY { get; init; }
 }
 
 //digest只对身份，状态，文本与分桶后的位置取哈希，坐标抖动不改变它
@@ -230,11 +234,23 @@ public sealed class ObservationCompiler
             if (!_sentinelRois.TryGetValue(when.Source, out string? roiId)) { return []; }
             if (!_roiRects.TryGetValue(roiId, out PixelRect roi)) { return []; }
 
+            PixelHit? hit = evidence.Hits.FirstOrDefault(x => x.SignalId == when.Source);
+            double? cx = null;
+            double? cy = null;
+            if (hit is { Matches: > 0 } found)
+            {
+                if (_width > 0) { cx = found.CentroidX / _width; }
+                if (_height > 0) { cy = found.CentroidY / _height; }
+            }
+
             return
             [
                 new ObservedElement(
                     element.Id, element.Kind, "", ToPct(roi), roiId,
                     "", State.Success, "sentinel")
+                {
+                    CentroidX = cx, CentroidY = cy
+                }
             ];
         }
 

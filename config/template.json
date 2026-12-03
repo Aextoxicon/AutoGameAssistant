@@ -9,6 +9,7 @@
     "semantic_table[].when": "必须是可执行识别规则：ocr文本用{op:OcrContains, source:<roi id>, text:<子串>}，颜色用{op:Sentinel, source:<哨兵 id>}，source指向自身等于声明了一个识别不出来的元素，校验会拒绝",
     "loop[].branches[].next": "填其他loop的id表示串到下一环，填same_loop/exit/suspend走内置目标，每环必须有一个when为else的兜底分支",
     "loop[].branches[].do": "填已声明的verb id，表示命中本分支时按这个动作，留空则按move_vec。分支按声明顺序取第一条guard成立的，else兜底，guard可判的op是SignalPresent/SignalAbsent/DistanceLte/EnemyHpDeltaLt/OcrContains/Sentinel/HsvRange（判Warn等于不成立），跨tick类恒Warn",
+    "loop[].branches[].servo_signal": "填已声明的哨兵语义元素id，命中时用其逐帧质心折算Dx/Dy供look或move_vec等方向动作使用，质心落在中心死区则本拍不出招，信号缺失挂起报servo_unavailable",
     "action.key_interval_ms/cooldown_ms": "key_interval_ms是任意两击的物理最小间隔，cooldown_ms是同一动作两次触发的最小间隔下界，实际取值再加[0,cooldown_jitter_ms]的随机量，两个都写0即关闭节流",
     "action.verbs[]": "每个动作可单独写burst(一次按几下，1~5)、key_interval_ms(只能比action层更严)、cooldown_ms与cooldown_jitter_ms(两个任一写了就整体覆盖action层，只写cooldown_ms:0即该动作不受冷却限制)，这些节奏值没有通用答案，编制期按该动作在游戏里的实际需求定，拿不准就问人，不要照抄别的游戏",
     "action.actions[]": "游戏专属具名动作，把verb+click_target打包成一个id供loop按id调用，verb与click_target都必须已声明，click_target留空表示只发键不带点击，expect仍写在分支里不进本表",

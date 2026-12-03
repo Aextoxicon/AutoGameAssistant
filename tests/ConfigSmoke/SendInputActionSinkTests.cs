@@ -193,6 +193,45 @@ public class SendInputActionSinkTests
     }
 
     [Fact]
+    public void HoldKeys_SleepsBetweenDownAndUp()
+    {
+        List<string> calls = [];
+
+        bool held = Win32KeyInjector.HoldKeys(
+            [0x57, 0x44], 16,
+            phase => { calls.Add($"send{phase}"); return true; },
+            ms => calls.Add($"sleep{ms}"));
+
+        Assert.True(held);
+        Assert.Equal(["send0", "sleep16", "send1"], calls);
+    }
+
+    [Fact]
+    public void HoldKeys_DownFails_SkipsRelease()
+    {
+        List<string> calls = [];
+
+        bool held = Win32KeyInjector.HoldKeys(
+            [0x57], 16,
+            phase => { calls.Add($"send{phase}"); return false; },
+            ms => calls.Add($"sleep{ms}"));
+
+        Assert.False(held);
+        Assert.Equal(["send0"], calls);
+    }
+
+    [Fact]
+    public void Emit_MouseMove_ZeroDirection_RefusesWithoutSending()
+    {
+        FakeInjector injector = new();
+        SendInputActionSink sink = new(Target, KeyMap, injector, new FakeProbe());
+
+        Assert.False(sink.Emit(new ActionIntent("look", 0)));
+        Assert.Empty(injector.Moved);
+        Assert.Equal("servo_unavailable", sink.LastRefusal);
+    }
+
+    [Fact]
     public void Emit_MouseMove_RejectsWhenInjectorRefuses()
     {
         FakeInjector injector = new() { AcceptMouseMove = false };

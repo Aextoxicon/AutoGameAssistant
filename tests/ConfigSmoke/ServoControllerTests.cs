@@ -75,6 +75,16 @@ public class ServoControllerTests
     }
 
     [Fact]
+    public void SteerNormalized_MatchesPixelPath()
+    {
+        ServoCommand normalized = new ServoController().SteerNormalized(0.75, 0.25);
+        ServoCommand pixels = new ServoController().Steer(150, 25, 200, 100);
+
+        Assert.Equal(pixels.Dx, normalized.Dx, 6);
+        Assert.Equal(pixels.Dy, normalized.Dy, 6);
+    }
+
+    [Fact]
     public void Steer_ZeroSize_IsInDeadzone()
     {
         ServoCommand cmd = new ServoController().Steer(0, 0, 0, 0);
