@@ -100,8 +100,6 @@ public sealed class ReadoutDef
     // 默认取第一个数，带小数或千分位
     public string Pattern { get; set; } = @"[-+]?\d[\d,]*(?:\.\d+)?";
     public double Scale { get; set; } = 1;
-    // 读数与上次相差超过此值才更新，滤掉OCR抖动
-    public double Tol { get; set; } = 1;
 }
 
 public sealed class CoordinateTable
@@ -264,7 +262,7 @@ public static class TriageCatalog
     public static readonly TriageClass[] ImplementedClasses = [TriageClass.A, TriageClass.B];
 }
 
-// MaxPerEpisode=每episode重标定总额度ConsecutiveGapThreshold=连续几次看不准才触发
+// MaxPerEpisode=每episode重标定总额度，ConsecutiveGapThreshold=连续几次看不准才触发
 public sealed class EscalationDef
 {
     public string DedupBy { get; set; } = "gap_fingerprint";

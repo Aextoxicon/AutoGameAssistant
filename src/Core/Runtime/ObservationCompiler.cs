@@ -20,7 +20,7 @@ public readonly record struct ElementBox(double X, double Y, double W, double H)
     public int BucketY => Quantize(Y);
 }
 
-//命中配置的沿用配置id，未绑定的按内容派生id
+// 命中配置的沿用配置id，未绑定的按内容派生id
 public sealed record ObservedElement(
     string Id,
     SemanticKind Kind,
@@ -38,7 +38,7 @@ public sealed record ObservedElement(
     public double? CentroidY { get; init; }
 }
 
-//digest只对身份，状态，文本与分桶后的位置取哈希，坐标抖动不改变它
+// digest只对身份，状态，文本与分桶后的位置取哈希，坐标抖动不改变它
 public sealed record ObservationFrame(
     IReadOnlyList<ObservedElement> Elements,
     string Digest);

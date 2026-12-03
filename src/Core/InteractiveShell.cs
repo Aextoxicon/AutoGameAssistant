@@ -257,7 +257,7 @@ public static class ArgAssembler
     }
 }
 
-//按ChoiceKind从config目录或工作目录列出可选项
+// 按ChoiceKind从config目录或工作目录列出可选项
 public static class CandidateSource
 {
     public static IReadOnlyList<string> List(ChoiceKind kind, string configStart, string workDir)

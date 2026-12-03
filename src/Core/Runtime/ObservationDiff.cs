@@ -2,7 +2,7 @@ using AutoGameAssistant.Contracts;
 
 namespace AutoGameAssistant.Core.Runtime;
 
-//元素集合固定，所以只报身份上发生了什么，不报新增删除
+// 元素集合固定，所以只报身份上发生了什么，不报新增删除
 public sealed record ObservationDelta(
     IReadOnlyList<string> Appeared,
     IReadOnlyList<string> Disappeared,

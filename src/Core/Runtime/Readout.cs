@@ -44,33 +44,6 @@ public static partial class Readout
     [GeneratedRegex(@"[-+]?\d[\d,]*(?:\.\d+)?", RegexOptions.CultureInvariant)]
     private static partial Regex DefaultPattern();
 
-    // 多数表决用于压制OCR抖动
-    public static double? Vote(IReadOnlyList<string> samples, ReadoutDef def)
-    {
-        Dictionary<double, int> counts = [];
-        foreach (string sample in samples)
-        {
-            if (Parse(sample, def) is not { } value) { continue; }
-            counts[value] = counts.GetValueOrDefault(value) + 1;
-        }
-
-        if (counts.Count == 0) { return null; }
-
-        double best = 0;
-        int bestCount = 0;
-        foreach ((double value, int count) in counts)
-        {
-            // 并列时取较小的值，免得抖上去的数被当成读数
-            if (count > bestCount || (count == bestCount && value < best))
-            {
-                best = value;
-                bestCount = count;
-            }
-        }
-
-        return best;
-    }
-
     public static IReadOnlyList<ObservedElement> Bind(
         IReadOnlyList<ObservedElement> elements, GameConfig config)
     {

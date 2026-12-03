@@ -2,7 +2,7 @@ using AutoGameAssistant.Contracts;
 
 namespace AutoGameAssistant.Tooling.Exec.Trace;
 
-//把episode的trace事件呈现成可读视图
+// 把episode的trace事件呈现成可读视图
 public interface ITraceView
 {
     string Id { get; }

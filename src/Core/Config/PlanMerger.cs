@@ -3,7 +3,7 @@ using AutoGameAssistant.Core.Exec.Ocr;
 
 namespace AutoGameAssistant.Core.Config;
 
-//已有内容全保留，新项避让重名id，锚点文字相同的复用已有元素
+// 已有内容全保留，新项避让重名id，锚点文字相同的复用已有元素
 public static class PlanMerger
 {
     // 同名loop视为上次提名产物，替换而不是追加，避免nomination_2/3越堆越多

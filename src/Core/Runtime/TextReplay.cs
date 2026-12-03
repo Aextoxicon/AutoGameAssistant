@@ -4,7 +4,7 @@ using AutoGameAssistant.Core.Model;
 
 namespace AutoGameAssistant.Core.Runtime;
 
-//同一trace必须得出同一决策
+// 同一trace必须得出同一决策
 public static class TextReplay
 {
     public static bool Verify(

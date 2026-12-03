@@ -12,6 +12,11 @@ public sealed class SimdOcrSource : IOcrSource
 
     public string Id => "simd_paddleocr";
 
+    // Simd引擎只带中文模型，非中文语言直接拒绝，不静默返回空
+    public static bool SupportsLang(string? lang) =>
+        string.IsNullOrWhiteSpace(lang) ||
+        lang.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
+
     public bool Available
     {
         get
@@ -23,6 +28,11 @@ public sealed class SimdOcrSource : IOcrSource
 
     public IReadOnlyList<OcrLine> Read(RoiFrame frame, OcrReadSpec spec)
     {
+        if (!SupportsLang(spec.Lang))
+        {
+            throw new ArgumentException($"Simd引擎仅支持中文，收到{spec.Lang}", nameof(spec));
+        }
+
         if (frame.Bgra.IsEmpty || frame.Width <= 0 || frame.Height <= 0 || !Available) { return []; }
 
         byte[]? crop = null;
@@ -49,20 +59,26 @@ public sealed class SimdOcrSource : IOcrSource
         foreach (PaddleOcrLine line in result.Lines)
         {
             PaddleOcrDetectionBox box = line.Box;
-            float x = Math.Min(Math.Min(box.X1, box.X2), Math.Min(box.X3, box.X4)) + offsetX;
-            float y = Math.Min(Math.Min(box.Y1, box.Y2), Math.Min(box.Y3, box.Y4)) + offsetY;
-            float right = Math.Max(Math.Max(box.X1, box.X2), Math.Max(box.X3, box.X4)) + offsetX;
-            float bottom = Math.Max(Math.Max(box.Y1, box.Y2), Math.Max(box.Y3, box.Y4)) + offsetY;
+            float minX = Math.Min(Math.Min(box.X1, box.X2), Math.Min(box.X3, box.X4));
+            float minY = Math.Min(Math.Min(box.Y1, box.Y2), Math.Min(box.Y3, box.Y4));
+            float maxX = Math.Max(Math.Max(box.X1, box.X2), Math.Max(box.X3, box.X4));
+            float maxY = Math.Max(Math.Max(box.Y1, box.Y2), Math.Max(box.Y3, box.Y4));
+            (float boxX, float boxY, float boxW, float boxH) = OffsetBox(minX, minY, maxX, maxY, offsetX, offsetY);
             lines.Add(new OcrLine(
                 frame.RoiId,
                 line.Text,
                 line.RecognitionScore,
-                new OcrBox(line.Text, x, y, right - x, bottom - y)));
+                new OcrBox(line.Text, boxX, boxY, boxW, boxH)));
         }
         return lines;
     }
 
-    private static byte[] Crop(
+    // 包围盒从裁剪图坐标平移回整帧坐标，尺寸不变
+    internal static (float X, float Y, float Width, float Height) OffsetBox(
+        float minX, float minY, float maxX, float maxY, int offsetX, int offsetY) =>
+        (minX + offsetX, minY + offsetY, maxX - minX, maxY - minY);
+
+    internal static byte[] Crop(
         RoiFrame frame, OcrReadSpec spec, out int width, out int height, out int offsetX, out int offsetY)
     {
         offsetX = Math.Clamp(spec.X, 0, frame.Width - 1);

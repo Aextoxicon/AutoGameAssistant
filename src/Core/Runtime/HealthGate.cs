@@ -4,7 +4,7 @@ using AutoGameAssistant.Core.Model;
 
 namespace AutoGameAssistant.Core.Runtime;
 
-//捕获与OCR不可用时立即挂起，不参与gap计数
+// 捕获与OCR不可用时立即挂起，不参与gap计数
 // gap是画面待定（该升级VLM），健康位是设备坏了（升级也没用），两者不能共用一套计数
 public static class HealthGate
 {

@@ -22,10 +22,10 @@ public readonly record struct OcrReadSpec(string? Lang, int X, int Y, int W, int
     public bool HasRoi => W > 0 && H > 0;
 }
 
-//文本，置信度，所属ROI与全帧位置
+// 文本，置信度，所属ROI与全帧位置
 public readonly record struct OcrLine(string RoiId, string Text, double Confidence, OcrBox Box);
 
-//真实实现走Windows.Media.Ocr（见DependencyCatalog.win_media_ocr）
+// 真实实现走Windows.Media.Ocr（见DependencyCatalog.win_media_ocr）
 public interface IOcrSource
 {
     string Id { get; }
@@ -77,7 +77,7 @@ public static class OcrNoise
     }
 }
 
-//写死返回"40"，Available=false，真实现见RealOcrSource
+// 写死返回"40"，Available=false，真实现见RealOcrSource
 public sealed class FakeOcrSource : IOcrSource
 {
     public string Id => "win_media_ocr";

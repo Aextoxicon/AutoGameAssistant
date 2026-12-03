@@ -21,7 +21,7 @@ public sealed record FailureTick(
     string SignalId,
     State Assert);
 
-//Class/Signal/Action来自配置，Evidence是命中的确定性依据
+// Class/Signal/Action来自配置，Evidence是命中的确定性依据
 public sealed record TriageHit(
     TriageClass Class,
     string Signal,

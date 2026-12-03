@@ -4,7 +4,7 @@ using AutoGameAssistant.Core.Config;
 
 namespace AutoGameAssistant.Tests;
 
-//保留源配置全部
+// 保留源配置全部
 public class BuildSelectionTests
 {
     private static GameConfig Config()

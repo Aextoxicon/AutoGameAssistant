@@ -6,7 +6,7 @@
         transport: stdio
         command: C:\Users\Lwh20\AppData\Local\AGA\bin\aga.exe
         args: ['--mcp']
-        cwd: C:\Users\Lwh20\Desktop\AutoGameAssistant
+        cwd: D:\GitHub\AutoGameAssistant
         failOnStartupError: true
         toolCallTimeoutMs: 120000
     - id: aga-elevated

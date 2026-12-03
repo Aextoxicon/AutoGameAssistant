@@ -4,7 +4,7 @@ using AutoGameAssistant.Core.Model;
 
 namespace AutoGameAssistant.Core.Exec.Input;
 
-//运行期把决策结果发往游戏（真实现走SendInput）
+// 运行期把决策结果发往游戏（真实现走SendInput）
 // 返回是否真的发出，节流层拦下的动作由调用方记进trace
 public interface IActionSink
 {
@@ -35,7 +35,7 @@ public sealed class RecordingActionSink : IActionSink
     }
 }
 
-//两击不短于key_interval，同一动作两次触发不短于该动作的cooldown抽取值
+// 两击不短于key_interval，同一动作两次触发不短于该动作的cooldown抽取值
 // 参数按verb取，未写的继承action层缺省，冷却写0即关闭，随机源由content_hash派生，同配置同序列必得同延迟序列
 public sealed class ThrottledActionSink : IActionSink
 {

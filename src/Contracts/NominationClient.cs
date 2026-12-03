@@ -13,7 +13,7 @@ public sealed record NominationResult(
     string RawText,
     string? Error);
 
-//prompt→completions→choices[0].text→ParseNomination
+// prompt→completions→choices[0].text→ParseNomination
 // 依赖IModelServer可注入，真机用RealModelRuntime，单测用StubModelRuntime
 public sealed class NominationClient
 {

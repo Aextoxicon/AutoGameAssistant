@@ -4,7 +4,7 @@ namespace AutoGameAssistant.Core.Exec.Capture;
 public readonly record struct RoiFrame(
     string RoiId, long Tick, ReadOnlyMemory<byte> Bgra, int Width, int Height, int Stride);
 
-//真实实现走WGC薄DLL取干净帧（见DependencyCatalog.wgc_capture）
+// 真实实现走WGC薄DLL取干净帧（见DependencyCatalog.wgc_capture）
 public interface ICaptureBackend
 {
     string Id { get; }
@@ -12,7 +12,7 @@ public interface ICaptureBackend
     RoiFrame ReadRoi(string roiId, long tick);
 }
 
-//不产像素，Available=false，真实现见WgcCaptureBackend
+// 不产像素，Available=false，真实现见WgcCaptureBackend
 public sealed class StubCaptureBackend : ICaptureBackend
 {
     public string Id => "wgc_capture";

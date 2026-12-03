@@ -48,7 +48,11 @@
       "attack": "J",
       "skill": "K",
       "zoom_in": "WheelUp",
-      "zoom_out": "WheelDown"
+      "zoom_out": "WheelDown",
+      "left": "Left",
+      "right": "Right",
+      "up": "Up",
+      "down": "Down"
     },
     "move_vec": { "quantize": "8way", "pwm_ms": 16 },
     "embedding_refs": []
@@ -63,7 +67,11 @@
       { "id": "attack" },
       { "id": "skill" },
       { "id": "zoom_in" },
-      { "id": "zoom_out" }
+      { "id": "zoom_out" },
+      { "id": "left" },
+      { "id": "right" },
+      { "id": "up" },
+      { "id": "down" }
     ],
     "actions": [],
     "key_interval_ms": 50,

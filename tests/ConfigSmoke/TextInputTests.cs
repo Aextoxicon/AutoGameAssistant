@@ -2,7 +2,7 @@ using AutoGameAssistant.Core;
 
 namespace AutoGameAssistant.Tests;
 
-//@文件读取与单行化
+// @文件读取与单行化
 public class TextInputTests
 {
     [Fact]

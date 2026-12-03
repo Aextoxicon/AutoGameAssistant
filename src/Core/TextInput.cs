@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace AutoGameAssistant.Core;
 
-//正常/超长/疑似终端回放/编码坏死
+// 正常/超长/疑似终端回放/编码坏死
 public enum LongTextVerdict
 {
     Ok,
@@ -11,7 +11,7 @@ public enum LongTextVerdict
     Garbled
 }
 
-//@clip读剪贴板，@路径读UTF-8文本，绕开控制台输入编码
+// @clip读剪贴板，@路径读UTF-8文本，绕开控制台输入编码
 // 控制台按终端喂入的字节解码，中文常被替换成占位符，读文件/剪贴板不经过这层
 public static class TextInput
 {

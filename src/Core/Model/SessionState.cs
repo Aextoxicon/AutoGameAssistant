@@ -3,7 +3,7 @@ using AutoGameAssistant.Contracts;
 
 namespace AutoGameAssistant.Core.Model;
 
-//一个episode内的累积状态，recalibration闭环的载体
+// 一个episode内的累积状态，recalibration闭环的载体
 public sealed class SessionState
 {
     public int ConsecutiveGapThreshold { get; }

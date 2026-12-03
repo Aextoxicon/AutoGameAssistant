@@ -2,7 +2,7 @@ using AutoGameAssistant.Contracts;
 
 namespace AutoGameAssistant.Tests;
 
-//源生成把init属性当构造参数，缺失会填default
+// 源生成把init属性当构造参数，缺失会填default
 public class ConfigDefaultsTests
 {
     private const string Minimal = """
@@ -33,6 +33,18 @@ public class ConfigDefaultsTests
         Assert.Null(cfg.Action.Verbs[0].CooldownMs);
         Assert.Null(cfg.Action.Verbs[0].CooldownJitterMs);
         Assert.Null(cfg.Action.Verbs[0].KeyIntervalMs);
+    }
+
+    [Fact]
+    public void Template_DeclaresDirectionVerbs()
+    {
+        GameConfig template = AgaJson.ParseConfig(File.ReadAllText(TestPaths.Template))!;
+
+        foreach (string verb in new[] { "left", "right", "up", "down" })
+        {
+            Assert.True(template.CoordinateTable.KeyMap.ContainsKey(verb), $"key_map 缺少 {verb}");
+            Assert.Contains(template.Action.Verbs, x => x.Id == verb);
+        }
     }
 
     [Fact]

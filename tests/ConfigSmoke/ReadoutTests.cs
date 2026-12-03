@@ -43,20 +43,6 @@ public class ReadoutTests
     }
 
     [Fact]
-    public void Vote_PicksMajority()
-    {
-        string[] samples = ["227", "227", "22/", "227"];
-
-        Assert.Equal(227, Readout.Vote(samples, Def()));
-    }
-
-    [Fact]
-    public void Vote_ReturnsNullWhenNothingParses()
-    {
-        Assert.Null(Readout.Vote(["--", "xx"], Def()));
-    }
-
-    [Fact]
     public void Bind_SetsValueOnReadoutElementsOnly()
     {
         GameConfig config = new()

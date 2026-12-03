@@ -2,7 +2,7 @@ using AutoGameAssistant.Contracts;
 
 namespace AutoGameAssistant.Tooling.Exec.Vlm;
 
-//看图识别运行期/编译期的gap，产出GapReport（运行期升级路径复用此接口）
+// 看图识别运行期/编译期的gap，产出GapReport（运行期升级路径复用此接口）
 public interface IVlmGapReviewer
 {
     string Id { get; }
