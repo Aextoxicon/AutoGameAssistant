@@ -40,14 +40,18 @@ internal readonly struct NativeProbeResult
 {
     public readonly int Matches;
     public readonly double Ratio;
+    public readonly double CentroidX;
+    public readonly double CentroidY;
 
-    public NativeProbeResult(int matches, double ratio)
+    public NativeProbeResult(int matches, double ratio, double centroidX = 0, double centroidY = 0)
     {
         Matches = matches;
         Ratio = ratio;
+        CentroidX = centroidX;
+        CentroidY = centroidY;
     }
 
-    public PixelHit ToHit(string signalId) => new(signalId, Matches, Ratio);
+    public PixelHit ToHit(string signalId) => new(signalId, Matches, Ratio, CentroidX, CentroidY);
 }
 
 // WGC薄DLL的绑定(wgc_capture.dll，见native/wgc_capture)

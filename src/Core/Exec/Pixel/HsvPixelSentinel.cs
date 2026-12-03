@@ -24,6 +24,8 @@ public sealed class HsvPixelSentinel : IPixelSentinel
         ReadOnlySpan<byte> pixels = frame.Bgra.Span;
         HsvRange range = spec.Range;
         int matches = 0;
+        long sumX = 0;
+        long sumY = 0;
 
         for (int y = roi.Y; y < roi.Y + roi.H; y++)
         {
@@ -31,11 +33,16 @@ public sealed class HsvPixelSentinel : IPixelSentinel
             for (int x = roi.X; x < roi.X + roi.W; x++)
             {
                 int at = row + x * 4;
-                if (InRange(pixels[at], pixels[at + 1], pixels[at + 2], range)) { matches++; }
+                if (!InRange(pixels[at], pixels[at + 1], pixels[at + 2], range)) { continue; }
+                matches++;
+                sumX += x;
+                sumY += y;
             }
         }
 
-        return new PixelHit(spec.SignalId, matches, (double)matches / (roi.W * roi.H));
+        double cx = matches > 0 ? (double)sumX / matches : 0;
+        double cy = matches > 0 ? (double)sumY / matches : 0;
+        return new PixelHit(spec.SignalId, matches, (double)matches / (roi.W * roi.H), cx, cy);
     }
 
     // 先比V再比S，两者整数就能算完，H要除法所以放最后

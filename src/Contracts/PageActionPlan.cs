@@ -23,18 +23,17 @@ public sealed class GlobalKeyRule
 public sealed class GlobalClickRule
 {
     public List<string> Anchors { get; set; } = [];
-    // 客户区归一化区域，顺序x,y,w,h，只点这个区域内的锚点
+    // 点击区域顺序x,y,w,h
     public double[]? RegionPct { get; set; }
-    // 同一规则两次点击的最小间隔，防连点
+    // 防连点
     public int CooldownMs { get; set; } = 2000;
     public int DelayMs { get; set; }
-    // 这些页面不触发全局点击
     public List<string> ExcludePages { get; set; } = [];
 }
 
 public sealed class GlobalPixelRule
 {
-    // 只在指定客户区区域内检测颜色，顺序x,y,w,h
+    // 检测区域顺序x,y,w,h
     public double[] RegionPct { get; set; } = [];
     public double[] HsvMin { get; set; } = [];
     public double[] HsvMax { get; set; } = [];
@@ -71,15 +70,14 @@ public sealed class PageActionStep
     public double[]? AtPct { get; set; }
     public string? Key { get; set; }
     public int Times { get; set; } = 1;
-    // 每次press发两次按键，间隔80ms
     public bool DoublePress { get; set; }
-    // 同一组双击内两次按键的间隔
+    // 默认80ms
     public int PressGapMs { get; set; } = 80;
-    // 大于0时按该间隔重复press，直到expect页出现或timeout_ms耗尽
+    // 大于0时按该间隔重复press/next/click_at，直到expect页出现或timeout_ms耗尽
     public int IntervalMs { get; set; }
     public int TimeoutMs { get; set; }
     public bool Optional { get; set; }
-    // click_if 在条件锚点命中时点击，unless 为真时反转条件
+    // click_if在条件锚点命中时点击，unless为真时反转条件
     public bool Unless { get; set; }
     public string? Expect { get; set; }
     public List<string> ExpectAny { get; set; } = [];
@@ -89,5 +87,7 @@ public sealed class PageActionStep
     public string? ReturnPage { get; set; }
     public string Selection { get; set; } = "unique";
     public int WaitMs { get; set; }
+    // wait按裸锚点文本轮询：until_gone为真时等锚点消失，否则等锚点出现
+    public bool UntilGone { get; set; }
     public double[]? BackPct { get; set; }
 }

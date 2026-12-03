@@ -13,7 +13,7 @@ public sealed record PlanJobStart(
 
 public static class PlanJob
 {
-    public static PlanJobStart Prepare(string planPath, string? jobRoot = null)
+    public static PlanJobStart Prepare(string planPath, string? jobRoot = null, int? maxItems = null, string? until = null)
     {
         string fullPlan = Path.GetFullPath(planPath);
         string json = File.ReadAllText(fullPlan);
@@ -32,23 +32,96 @@ public static class PlanJob
         string statusPath = Path.Combine(jobDir, "status.json");
         string logPath = Path.Combine(jobDir, "output.log");
         File.WriteAllText(logPath, "");
-        WriteStatus(jobDir, "prepared", fullPlan, null, null, null);
+        WriteStatus(jobDir, "prepared", fullPlan, null, null, null, 0, 0);
 
         string executable = Environment.ProcessPath
             ?? throw new InvalidOperationException("无法定位 aga.exe");
-        string launch = $"& '{Quote(executable)}' --supervise-plan '{Quote(fullPlan)}' --job-dir '{Quote(jobDir)}'; exit $LASTEXITCODE";
+        string extra = "";
+        if (maxItems is not null) { extra += $" --max-items {maxItems.Value}"; }
+        if (until is not null) { extra += $" --until '{Quote(until)}'"; }
+        string launch = $"& '{Quote(executable)}' --supervise-plan '{Quote(fullPlan)}' --job-dir '{Quote(jobDir)}'{extra}; exit $LASTEXITCODE";
         return new PlanJobStart(jobId, statusPath, logPath, launch);
     }
 
-    public static int Supervise(string planPath, string jobDir)
+    public static int Supervise(string planPath, string jobDir, int? maxItems = null, string? until = null)
     {
         string fullPlan = Path.GetFullPath(planPath);
         string fullJobDir = Path.GetFullPath(jobDir);
         string executable = Environment.ProcessPath
             ?? throw new InvalidOperationException("无法定位 aga.exe");
-        WriteStatus(fullJobDir, "running", fullPlan, null, null, null);
+
+        bool repeat = maxItems is not null || until is not null;
+        DateTime? deadline = null;
+        if (until is not null)
+        {
+            if (!DateTime.TryParse(until, out DateTime parsedUntil))
+            {
+                Console.Error.WriteLine($"--until 无法解析: {until}");
+                return 64;
+            }
+            deadline = parsedUntil;
+        }
+        if (maxItems is <= 0)
+        {
+            Console.Error.WriteLine("--max-items 必须是正整数");
+            return 64;
+        }
+
+        WriteStatus(fullJobDir, "running", fullPlan, null, null, null, 0, 0);
 
         using var log = new StreamWriter(Path.Combine(fullJobDir, "output.log"), true) { AutoFlush = true };
+        int done = 0;
+        int rounds = 0;
+        int consecutiveFails = 0;
+        while (true)
+        {
+            rounds++;
+            int exitCode = RunOnce(executable, fullPlan, log, out int iterations, out string tail);
+            done += iterations;
+            consecutiveFails = exitCode == 0 ? 0 : consecutiveFails + 1;
+            WriteStatus(fullJobDir, "running", fullPlan, exitCode, null, tail, done, rounds);
+
+            if (!repeat)
+            {
+                if (exitCode == 0)
+                {
+                    WriteStatus(fullJobDir, "succeeded", fullPlan, exitCode, null, null, done, rounds);
+                    Console.WriteLine("AGA job succeeded; status file is final. Supervisor stays resident to keep DSH silent.");
+                    Thread.Sleep(Timeout.Infinite);
+                    return 0;
+                }
+                string singleError = Tail(Path.Combine(fullJobDir, "output.log"));
+                WriteStatus(fullJobDir, "needs_help", fullPlan, exitCode, singleError, null, done, rounds);
+                Console.Error.WriteLine($"AGA job needs help (exit {exitCode}). Read {Path.Combine(fullJobDir, "status.json")}");
+                return exitCode;
+            }
+
+            bool finished = (maxItems is not null && done >= maxItems.Value)
+                || (deadline is not null && DateTime.Now >= deadline.Value)
+                || consecutiveFails >= MaxConsecutiveFails;
+            if (finished) { break; }
+            Thread.Sleep(exitCode == 0 ? 5_000 : 20_000);
+        }
+
+        if (consecutiveFails > 0 && done < (maxItems ?? int.MaxValue))
+        {
+            string error = Tail(Path.Combine(fullJobDir, "output.log"));
+            WriteStatus(fullJobDir, "needs_help", fullPlan, 69, error, null, done, rounds);
+            Console.Error.WriteLine($"AGA job needs help (consecutive_fails={consecutiveFails}). Read {Path.Combine(fullJobDir, "status.json")}");
+            return 69;
+        }
+
+        WriteStatus(fullJobDir, "succeeded", fullPlan, 0, null, null, done, rounds);
+        Console.WriteLine($"AGA job finished: {done} item(s) in {rounds} round(s).");
+        return 0;
+    }
+
+    private const int MaxConsecutiveFails = 5;
+
+    private static int RunOnce(string executable, string fullPlan, StreamWriter log, out int iterations, out string tail)
+    {
+        iterations = 0;
+        tail = "";
         using var child = new Process();
         child.StartInfo = new ProcessStartInfo
         {
@@ -61,14 +134,21 @@ public static class PlanJob
         };
         child.StartInfo.ArgumentList.Add("run-plan");
         child.StartInfo.ArgumentList.Add(fullPlan);
-        child.OutputDataReceived += (_, e) => WriteLine(log, e.Data);
+        var stdout = new StringBuilder();
+        child.OutputDataReceived += (_, e) =>
+        {
+            if (e.Data is null) { return; }
+            lock (stdout) { stdout.Clear(); stdout.Append(e.Data); }
+            WriteLine(log, e.Data);
+        };
         child.ErrorDataReceived += (_, e) => WriteLine(log, e.Data);
-        Console.CancelKeyPress += (_, e) =>
+        ConsoleCancelEventHandler onCancel = (_, e) =>
         {
             e.Cancel = true;
             try { if (!child.HasExited) { child.Kill(entireProcessTree: true); } }
             catch (InvalidOperationException) { }
         };
+        Console.CancelKeyPress += onCancel;
 
         try
         {
@@ -76,26 +156,18 @@ public static class PlanJob
             child.BeginOutputReadLine();
             child.BeginErrorReadLine();
             child.WaitForExit();
-            int exitCode = child.ExitCode;
-            if (exitCode == 0)
-            {
-                WriteStatus(fullJobDir, "succeeded", fullPlan, exitCode, null, null);
-                Console.WriteLine("AGA job succeeded; status file is final. Supervisor stays resident to keep DSH silent.");
-                Thread.Sleep(Timeout.Infinite);
-                return 0;
-            }
-
-            string error = Tail(Path.Combine(fullJobDir, "output.log"));
-            WriteStatus(fullJobDir, "needs_help", fullPlan, exitCode, null, error);
-            Console.Error.WriteLine($"AGA job needs help (exit {exitCode}). Read {Path.Combine(fullJobDir, "status.json")}");
-            return exitCode;
+            string text;
+            lock (stdout) { text = stdout.ToString(); }
+            tail = text;
+            if (text.Length > 400) { tail = text[^400..]; }
+            System.Text.RegularExpressions.Match match =
+                System.Text.RegularExpressions.Regex.Match(text, "\"iterations\"\\s*:\\s*(\\d+)");
+            if (match.Success) { iterations = int.Parse(match.Groups[1].Value); }
+            return child.ExitCode;
         }
-        catch (Exception error)
+        finally
         {
-            string message = error.ToString();
-            WriteStatus(fullJobDir, "needs_help", fullPlan, null, message, null);
-            Console.Error.WriteLine($"AGA supervisor failed: {message}");
-            return 70;
+            Console.CancelKeyPress -= onCancel;
         }
     }
 
@@ -134,7 +206,8 @@ public static class PlanJob
     private static string Quote(string value) => value.Replace("'", "''");
 
     private static void WriteStatus(
-        string jobDir, string state, string plan, int? exitCode, string? error, string? outputTail)
+        string jobDir, string state, string plan, int? exitCode, string? error, string? outputTail,
+        int itemsDone, int rounds)
     {
         string path = Path.Combine(jobDir, "status.json");
         string temp = path + ".tmp";
@@ -146,6 +219,8 @@ public static class PlanJob
             writer.WriteString("state", state);
             writer.WriteString("plan", plan);
             writer.WriteString("updated_at", DateTimeOffset.Now.ToString("O"));
+            writer.WriteNumber("items_done", itemsDone);
+            writer.WriteNumber("rounds", rounds);
             if (exitCode is not null) { writer.WriteNumber("exit_code", exitCode.Value); }
             if (error is not null) { writer.WriteString("error", error); }
             if (outputTail is not null) { writer.WriteString("output_tail", outputTail); }

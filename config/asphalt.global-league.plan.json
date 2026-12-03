@@ -1,0 +1,438 @@
+{
+  "window": "Asphalt - v",
+  "pages": {
+    "multi_home": {
+      "anchors": [
+        "赛季系列赛",
+        "本地比赛",
+        "私人",
+        "分屏"
+      ]
+    },
+    "league": {
+      "anchors": [
+        "做好准备",
+        "系列赛分数",
+        "里程碑",
+        "GOLD"
+      ]
+    },
+    "car_select": {
+      "anchors": [
+        "图纸",
+        "免费试驾",
+        "LAMBORGHINI",
+        "返回"
+      ]
+    },
+    "car_grid": {
+      "anchors": [
+        "青铜",
+        "图纸",
+        "返回"
+      ]
+    },
+    "car_detail": {
+      "anchors": [
+        "性能分",
+        "适用联赛",
+        "最大速度"
+      ]
+    },
+    "race": {
+      "anchors": [
+        "TOUCHDRIVE",
+        "路程",
+        "KM/H",
+        "排名"
+      ],
+      "identity_pct": [
+        0.05,
+        0.04,
+        0.25,
+        0.13
+      ]
+    },
+    "results": {
+      "anchors": [
+        "获胜者！",
+        "你的排名",
+        "继续"
+      ]
+    },
+    "rewards": {
+      "anchors": [
+        "比赛奖励",
+        "已完成比赛",
+        "观看广告",
+        "错失机会"
+      ]
+    },
+    "milestone": {
+      "anchors": [
+        "你获得了这些奖励",
+        "恭喜"
+      ]
+    }
+  },
+  "global_clicks": [
+    {
+      "anchors": [
+        "明白了！"
+      ],
+      "region_pct": [
+        0.55,
+        0.7,
+        0.4,
+        0.25
+      ],
+      "cooldown_ms": 3000
+    },
+    {
+      "anchors": [
+        "等待"
+      ],
+      "region_pct": [
+        0.25,
+        0.55,
+        0.5,
+        0.25
+      ],
+      "cooldown_ms": 5000,
+      "exclude_pages": [
+        "race"
+      ]
+    }
+  ],
+  "global_keys": [
+    {
+      "anchors": [
+        "连接失败"
+      ],
+      "key": "Escape",
+      "cooldown_ms": 5000
+    },
+    {
+      "anchors": [
+        "通行证"
+      ],
+      "key": "Escape",
+      "cooldown_ms": 10000,
+      "region_pct": [
+        0.2,
+        0.2,
+        0.6,
+        0.6
+      ]
+    }
+  ],
+  "start_steps": [
+    {
+      "action": "click_at",
+      "at_pct": [
+        0.906,
+        0.964
+      ],
+      "optional": true,
+      "skip_if_pages": [
+        "league",
+        "multi_home"
+      ],
+      "wait_ms": 1500
+    },
+    {
+      "action": "click_at",
+      "at_pct": [
+        0.906,
+        0.964
+      ],
+      "optional": true,
+      "skip_if_pages": [
+        "league",
+        "multi_home"
+      ],
+      "wait_ms": 1500
+    },
+    {
+      "action": "click_at",
+      "at_pct": [
+        0.906,
+        0.964
+      ],
+      "optional": true,
+      "skip_if_pages": [
+        "league",
+        "multi_home"
+      ],
+      "wait_ms": 1500
+    },
+    {
+      "action": "click_at",
+      "at_pct": [
+        0.906,
+        0.964
+      ],
+      "optional": true,
+      "skip_if_pages": [
+        "league",
+        "multi_home"
+      ],
+      "wait_ms": 1500
+    },
+    {
+      "action": "click_at",
+      "at_pct": [
+        0.906,
+        0.964
+      ],
+      "optional": true,
+      "skip_if_pages": [
+        "league",
+        "multi_home"
+      ],
+      "wait_ms": 1500
+    },
+    {
+      "action": "click_any",
+      "anchors": [
+        "继续",
+        "错失机会"
+      ],
+      "optional": true,
+      "skip_if_pages": [
+        "league",
+        "multi_home"
+      ],
+      "wait_ms": 1200
+    },
+    {
+      "action": "wait",
+      "wait_ms": 500,
+      "expect_any": [
+        "league",
+        "multi_home"
+      ],
+      "timeout_ms": 15000
+    },
+    {
+      "action": "click_at",
+      "at_pct": [
+        0.12,
+        0.52
+      ],
+      "skip_if_page": "league",
+      "expect": "league",
+      "wait_ms": 2500,
+      "timeout_ms": 20000
+    }
+  ],
+  "loop": {
+    "page": "league",
+    "max_iterations": 25,
+    "return_to_start": true,
+    "steps": [
+      {
+        "action": "click_any",
+        "anchors": [
+          "做好准备"
+        ],
+        "optional": true,
+        "wait_ms": 2500
+      },
+      {
+        "action": "press",
+        "key": "Q",
+        "wait_ms": 1500
+      },
+      {
+        "action": "click_at",
+        "at_pct": [
+          0.615,
+          0.146
+        ],
+        "wait_ms": 2000
+      },
+      {
+        "action": "click_any",
+        "anchors": [
+          "免费试驾"
+        ],
+        "optional": true,
+        "wait_ms": 2200
+      },
+      {
+        "action": "click_if",
+        "anchors": [
+          "跳过",
+          "你需要钥匙",
+          "获取图纸",
+          "获取钥匙！"
+        ],
+        "at_pct": [
+          0.936,
+          0.473
+        ],
+        "wait_ms": 1600
+      },
+      {
+        "action": "click_if",
+        "anchors": [
+          "跳过",
+          "你需要钥匙",
+          "获取图纸",
+          "获取钥匙！"
+        ],
+        "at_pct": [
+          0.936,
+          0.473
+        ],
+        "wait_ms": 1600
+      },
+      {
+        "action": "click_if",
+        "anchors": [
+          "跳过",
+          "你需要钥匙",
+          "获取图纸",
+          "获取钥匙！"
+        ],
+        "at_pct": [
+          0.936,
+          0.473
+        ],
+        "wait_ms": 1600
+      },
+      {
+        "action": "click_if",
+        "anchors": [
+          "跳过",
+          "你需要钥匙",
+          "获取图纸",
+          "获取钥匙！"
+        ],
+        "at_pct": [
+          0.936,
+          0.473
+        ],
+        "wait_ms": 1600
+      },
+      {
+        "action": "click_any",
+        "anchors": [
+          "开始",
+          "阡始"
+        ],
+        "optional": true,
+        "wait_ms": 1200
+      },
+      {
+        "action": "wait",
+        "wait_ms": 1000,
+        "timeout_ms": 90000,
+        "expect": "race",
+        "skip_if_pages": [
+          "league",
+          "multi_home"
+        ]
+      },
+      {
+        "action": "press",
+        "key": "Space",
+        "double_press": true,
+        "press_gap_ms": 500,
+        "interval_ms": 600,
+        "timeout_ms": 240000,
+        "expect": "results",
+        "skip_if_pages": [
+          "league",
+          "multi_home"
+        ]
+      },
+      {
+        "action": "click_any",
+        "anchors": [
+          "继续",
+          "错失机会"
+        ],
+        "optional": true,
+        "skip_if_pages": [
+          "league",
+          "multi_home"
+        ],
+        "wait_ms": 1500
+      },
+      {
+        "action": "click_any",
+        "anchors": [
+          "继续",
+          "错失机会"
+        ],
+        "optional": true,
+        "skip_if_pages": [
+          "league",
+          "multi_home"
+        ],
+        "wait_ms": 1500
+      },
+      {
+        "action": "click_any",
+        "anchors": [
+          "继续",
+          "错失机会"
+        ],
+        "optional": true,
+        "skip_if_pages": [
+          "league",
+          "multi_home"
+        ],
+        "wait_ms": 1500
+      },
+      {
+        "action": "click_any",
+        "anchors": [
+          "继续",
+          "错失机会"
+        ],
+        "optional": true,
+        "skip_if_pages": [
+          "league",
+          "multi_home"
+        ],
+        "wait_ms": 1500
+      },
+      {
+        "action": "click_at",
+        "at_pct": [
+          0.906,
+          0.964
+        ],
+        "optional": true,
+        "skip_if_pages": [
+          "league",
+          "multi_home"
+        ],
+        "wait_ms": 1500
+      },
+      {
+        "action": "wait",
+        "wait_ms": 800,
+        "expect_any": [
+          "league",
+          "multi_home"
+        ],
+        "timeout_ms": 25000
+      },
+      {
+        "action": "click_at",
+        "at_pct": [
+          0.12,
+          0.52
+        ],
+        "skip_if_page": "league",
+        "expect": "league",
+        "wait_ms": 2500,
+        "timeout_ms": 20000
+      }
+    ]
+  }
+}

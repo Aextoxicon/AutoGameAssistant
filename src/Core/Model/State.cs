@@ -9,8 +9,10 @@ public readonly record struct Observation(string SignalId, string Value, State T
 
 // 动作代号+按住时长(ms)+一次按几下，连击的实际等待由输入后端执行
 // ClickX/ClickY是客户区归一化坐标(0~1)，非空表示本动作为鼠标左键点击该位置
+// Dx/Dy是视觉伺服方向(-1~1)，配合move_vec/MouseMove等verb使用
 public readonly record struct ActionIntent(
-    string Verb, int HoldMs, int Burst = 1, double? ClickX = null, double? ClickY = null)
+    string Verb, int HoldMs, int Burst = 1, double? ClickX = null, double? ClickY = null,
+    double Dx = 0, double Dy = 0)
 {
     public bool IsClick => ClickX is not null && ClickY is not null;
 }

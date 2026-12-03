@@ -231,6 +231,11 @@ public sealed class PageActionExecutor
         {
             SleepWithGlobals(plan, hwnd, injector, step.WaitMs);
             int timeout = step.TimeoutMs > 0 ? step.TimeoutMs : 6000;
+            if ((!string.IsNullOrWhiteSpace(step.Anchor) || step.Anchors.Count > 0)
+                && !WaitForAnchor(plan, hwnd, injector, step, timeout, out error))
+            {
+                return PageStepStatus.Failed;
+            }
             if (step.Expect is not null && !WaitForPage(plan, hwnd, injector, step.Expect, out error, timeout))
             {
                 return PageStepStatus.Failed;
@@ -465,6 +470,36 @@ public sealed class PageActionExecutor
         if (pageId is null) { return false; }
         ObserveOutcome? obs = McpTools.ObserveWindow(plan.Window, null);
         return obs is not null && Recognize(plan, obs.Lines) == pageId;
+    }
+
+    private bool WaitForAnchor(
+        PageActionPlan plan,
+        IntPtr hwnd,
+        IKeyInjector injector,
+        PageActionStep step,
+        int timeoutMs,
+        out string error)
+    {
+        error = "";
+        long deadline = Environment.TickCount64 + Math.Clamp(timeoutMs, 0, 600000);
+        do
+        {
+            ObserveOutcome? obs = McpTools.ObserveWindow(plan.Window, null);
+            if (obs is not null)
+            {
+                if (ApplyGlobals(plan, hwnd, injector, obs)) { obs = McpTools.ObserveWindow(plan.Window, null); }
+                if (obs is not null)
+                {
+                    bool hit = StopIfHit(obs.Lines, step);
+                    if (step.UntilGone ? !hit : hit) { return true; }
+                }
+            }
+            Thread.Sleep(300);
+        }
+        while (Environment.TickCount64 < deadline);
+        string label = step.Anchors.Count > 0 ? string.Join("|", step.Anchors) : step.Anchor ?? "";
+        error = step.UntilGone ? $"锚点未消失: {label}" : $"锚点未出现: {label}";
+        return false;
     }
 
     private bool WaitForPage(

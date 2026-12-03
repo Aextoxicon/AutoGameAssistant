@@ -26,12 +26,25 @@ build-aot.bat 261130
 # MCP 服务
 dist\aga.exe --mcp
 
-# 执行页面动作 plan
+# 执行页面动作 plan（非提权；高完整性级别游戏窗口会被 UIPI 拦截）
 dist\aga.exe run-plan config\asphalt.daily-reward.plan.json
 
 # 查看帮助
 dist\aga.exe --help
 ```
+
+高完整性级别的游戏窗口需要提权跑 plan：通过 DSH 插件工具 `aga_run_elevated(plan=...)`，或命令行 `powershell -NoProfile -ExecutionPolicy Bypass -File tools/dsh-aga-mcp/elevated-run.ps1 -Plan <plan.json>`。提权脚本用 `%LOCALAPPDATA%\AGA\bin\aga-runner.exe`（与 MCP 用的 `aga.exe` 是同一二进制的两份副本——MCP 常驻进程会锁住 `aga.exe`，无法热替换）。更新时把新 `dist\aga.exe` 同时复制成 `bin\aga.exe` 与 `bin\aga-runner.exe`，并重载插件。
+
+### plan 中的事件驱动等待
+
+等加载/战斗结束用固定 `wait_ms` 不稳定，优先按锚点判定：
+
+```json
+{"action":"wait","anchor":"任务完成","timeout_ms":300000}
+{"action":"wait","anchor":"资源加载中","until_gone":true,"timeout_ms":120000}
+```
+
+`wait` 每 300ms 抓帧 OCR：默认任一锚点命中即停，`until_gone:true` 时等全部锚点消失。按页面 id 等待仍用 `expect`/`expect_any`。详见 `tools/dsh-aga-mcp/docs/DETAIL.md` 与 `skills/SKILL.md`。
 
 ## 测试
 

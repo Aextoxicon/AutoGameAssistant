@@ -71,9 +71,14 @@ AGA 只暴露确定性工具，坐标永不跨 MCP：你只传窗口标题和锚
 
 ### `aga_run_plan`
 - CLI 等价命令：`aga run-plan <plan.json>`，输出同一份 JSON 结果。
-- 通用页面动作协议：plan 含 `pages`、`start_steps`、`loop`；动作支持 `click`/`click_any`/`click_at`/`press`/`back`/`next`/`wait`/`stop_if`/`skip_iteration_if`，页面用锚点识别，循环按 `identity_pct` 区分列表项。Asphalt 专用配置放 `config/`，不再放 build 临时目录。
+- 游戏窗口若是高完整性级别，普通 `aga_click` 会被 UIPI 拦截。此时**必须走 DSH 插件工具 `aga_run_elevated(plan=...)`**（提权跑 plan，底层用 `bin/aga-runner.exe`），不要用 MCP 的 `run_plan`。观察类工具仍可非提权使用，两者互不干扰。
+- 通用页面动作协议：plan 含 `pages`、`start_steps`、`loop`；动作支持 `click`/`click_any`/`click_at`/`click_if`/`press`/`back`/`next`/`wait`/`stop_if`/`skip_iteration_if`，页面用锚点识别，循环按 `identity_pct` 区分列表项。Asphalt 专用配置放 `config/`，不再放 build 临时目录。
 - `pages`：页面 id → 锚点列表与可选 `identity_pct`；`start_steps` 是进入循环前的动作；`loop` 指定列表页、最大迭代与每项动作。`advance_steps` 非空时替代固定 `next_key`，用于点击箭头等自定义切项动作。
-- 动作步骤：`click` 单锚点，`click_any` 多锚点，`click_at` 按 `at_pct` 坐标点击，`press`/`next` 按键，`back` 返回，`wait` 等待，`stop_if` 命中时正常终止 plan/loop，`skip_iteration_if` 命中时返回 `return_page` 并跳过本轮；`optional=true` 表示锚点不存在时跳过，`expect` 表示动作后必须确认的目标页。
+- 动作步骤：`click` 单锚点，`click_any` 多锚点，`click_at` 按 `at_pct` 坐标点击，`click_if` 锚点命中才点 `at_pct`（单次判定），`press`/`next` 按键，`back` 返回，`wait` 等待，`stop_if` 命中时正常终止 plan/loop，`skip_iteration_if` 命中时返回 `return_page` 并跳过本轮；`optional=true` 表示锚点不存在时跳过，`expect` 表示动作后必须确认的目标页。
+- 等待与循环：
+  - `wait` 有两种驱动方式，都带 `timeout_ms`（超时失败）：`expect`/`expect_any` 按**页面 id** 等（取锚点命中数最高的页，平局时先定义的页胜出）；`anchor`/`anchors` 按**裸锚点文本**轮询，每 300ms 抓帧 OCR，绕开页面打分——`until_gone:true` 时等锚点全部消失，否则任一命中即停。等加载、等战斗结束优先用后者，别用固定 `wait_ms` 猜时间。
+  - `click_at`/`press`/`next` 配 `interval_ms` + `expect`/`expect_any` 可循环点击/按键直到目标页出现；`click_if` 不支持 `interval_ms`。
+  - 等待期间 `global_clicks`/`global_keys` 照常生效（如「全部跳过」可自动点掉）。
 - 全局条件反射：`global_clicks` 支持 `region_pct` 区域点击；`global_keys` 支持 `anchors`/`key`/`cooldown_ms`/`exclude_pages`/`region_pct`，用于连接失败、弹窗关闭等自动处置。
 - 返回：`iterations`、`stopped`、`items[{iteration,title,status}]`；失败时带 `error`。
 - 适用：固定卡片列表扫描与每日赛事领奖；遇到稀缺资源奖励仍需先问用户。
@@ -156,4 +161,5 @@ aga_compile 烘焙 IR → 产出 path
 
 ## schema 知识
 
-IR / 配置的字段含义、op 枚举、verb 表、断言写法等**不在本手册内**。查 `config/template.json` 的 `_schema_notes`——那是唯一真相，这里引用不抄写，避免两份漂移。
+- IR / 游戏配置的字段含义、op 枚举、verb 表、断言写法：查 `config/template.json` 的 `_schema_notes`，那是唯一真相，本手册不抄写以免漂移。
+- 页面动作 plan（`pages`/`start_steps`/`loop` 与 `wait`/`click_at`/`click_if` 等动作字段）：见上文 `aga_run_plan`；字段定义在 `src/Contracts/PageActionPlan.cs`，编译校验在 `src/Core/Config/PageActionCompiler.cs`，等待与文本匹配在 `src/Core/Mcp/PageActionExecutor.cs`。

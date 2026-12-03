@@ -19,9 +19,11 @@ public class ProbeAbiTests
     [Fact]
     public void Result_LayoutMatchesNativeStaticAssert()
     {
-        Assert.Equal(16, Marshal.SizeOf<NativeProbeResult>());
+        Assert.Equal(32, Marshal.SizeOf<NativeProbeResult>());
         Assert.Equal(0, Marshal.OffsetOf<NativeProbeResult>(nameof(NativeProbeResult.Matches)).ToInt32());
         Assert.Equal(8, Marshal.OffsetOf<NativeProbeResult>(nameof(NativeProbeResult.Ratio)).ToInt32());
+        Assert.Equal(16, Marshal.OffsetOf<NativeProbeResult>(nameof(NativeProbeResult.CentroidX)).ToInt32());
+        Assert.Equal(24, Marshal.OffsetOf<NativeProbeResult>(nameof(NativeProbeResult.CentroidY)).ToInt32());
     }
 
     [Fact]
@@ -45,14 +47,16 @@ public class ProbeAbiTests
     }
 
     [Fact]
-    public void Result_ToHitRestoresSignalId()
+    public void Result_ToHitRestoresSignalIdAndCentroid()
     {
-        NativeProbeResult result = new(7, 0.25);
+        NativeProbeResult result = new(7, 0.25, 12.5, 30.5);
 
         PixelHit hit = result.ToHit("red_alert");
 
         Assert.Equal("red_alert", hit.SignalId);
         Assert.Equal(7, hit.Matches);
         Assert.Equal(0.25, hit.Ratio);
+        Assert.Equal(12.5, hit.CentroidX);
+        Assert.Equal(30.5, hit.CentroidY);
     }
 }

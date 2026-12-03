@@ -195,11 +195,15 @@ struct ProbeResult
 {
     int32_t matches;
     double ratio;
+    double centroidX;
+    double centroidY;
 };
 
 static_assert(sizeof(ProbeSpec) == 64, "ProbeSpec must match C# NativeProbeSpec layout");
 static_assert(offsetof(ProbeSpec, hMin) == 16, "hMin offset must be 16");
-static_assert(sizeof(ProbeResult) == 16, "ProbeResult must match C# NativeProbeResult layout");
+static_assert(sizeof(ProbeResult) == 32, "ProbeResult must match C# NativeProbeResult layout");
+static_assert(offsetof(ProbeResult, ratio) == 8, "ratio offset must be 8");
+static_assert(offsetof(ProbeResult, centroidX) == 16, "centroidX offset must be 16");
 
 static bool probe_hue_ok(double h, const ProbeSpec& s)
 {
@@ -248,6 +252,8 @@ static void probe_frame(
 {
     out.matches = 0;
     out.ratio = 0.0;
+    out.centroidX = 0.0;
+    out.centroidY = 0.0;
     if (!bgra || w <= 0 || h <= 0 || stride < w * 4) { return; }
 
     int x0 = std::clamp(spec.roiX, 0, w);
@@ -257,17 +263,27 @@ static void probe_frame(
     if (x1 <= x0 || y1 <= y0) { return; }
 
     int matches = 0;
+    int64_t sumX = 0;
+    int64_t sumY = 0;
     for (int y = y0; y < y1; y++)
     {
         const uint8_t* row = bgra + static_cast<size_t>(y) * stride;
         for (int x = x0; x < x1; x++)
         {
             const uint8_t* px = row + static_cast<size_t>(x) * 4;
-            if (probe_in_range(px[0], px[1], px[2], spec)) { matches++; }
+            if (!probe_in_range(px[0], px[1], px[2], spec)) { continue; }
+            matches++;
+            sumX += x;
+            sumY += y;
         }
     }
     out.matches = matches;
     out.ratio = static_cast<double>(matches) / ((x1 - x0) * (y1 - y0));
+    if (matches > 0)
+    {
+        out.centroidX = static_cast<double>(sumX) / matches;
+        out.centroidY = static_cast<double>(sumY) / matches;
+    }
 }
 
 // 创建失败与wgc_release共用，避免失败路径漏关句柄或漏停专线

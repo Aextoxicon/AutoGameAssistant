@@ -64,6 +64,25 @@ public static class KeyNames
         if (c is >= '0' and <= '9') { vk = c; return true; }
         return false;
     }
+
+    // 组合键写成W+D或Ctrl+R，段间用+分隔，任一段解析失败整组拒绝
+    public static bool TryParseCombo(string key, out int[] vks)
+    {
+        vks = [];
+        if (string.IsNullOrWhiteSpace(key)) { return false; }
+
+        string[] parts = key.Split('+', StringSplitOptions.TrimEntries);
+        if (parts.Length < 2) { return false; }
+
+        int[] parsed = new int[parts.Length];
+        for (int i = 0; i < parts.Length; i++)
+        {
+            if (!TryParse(parts[i], out parsed[i])) { return false; }
+        }
+
+        vks = parsed;
+        return true;
+    }
 }
 
 // 测试换假实现，不碰本机键盘
@@ -77,6 +96,12 @@ public interface IKeyInjector
 
     // delta为带符号的WHEEL_DELTA整数倍，times为连续滚几格
     bool SendScroll(int delta, int times) => false;
+
+    // 多键同时按住holdMs后逆序松开，默认不支持
+    bool SendHeld(int[] vks, int holdMs) => false;
+
+    // 鼠标相对移动，dx/dy为像素增量，默认不支持
+    bool SendMouseMove(int dx, int dy) => false;
 }
 
 public interface IFocusProbe
@@ -184,18 +209,43 @@ public sealed class SendInputActionSink : IActionSink
             return true;
         }
 
-        if (!KeyNames.TryParse(key, out int vk))
+        if (key.Equals("MouseMove", StringComparison.OrdinalIgnoreCase))
         {
-            return Refuse(FailureCodes.UnsupportedKey);
+            int dx = (int)Math.Round(action.Dx);
+            int dy = (int)Math.Round(action.Dy);
+            if (!_injector.SendMouseMove(dx, dy))
+            {
+                return Refuse(FailureCodes.InputNoAck);
+            }
+
+            LastRefusal = "";
+            return true;
         }
 
-        if (!_injector.Send(vk, Math.Max(0, action.HoldMs), Math.Max(1, action.Burst)))
+        if (KeyNames.TryParse(key, out int vk))
         {
-            return Refuse(FailureCodes.InputNoAck);
+            if (!_injector.Send(vk, Math.Max(0, action.HoldMs), Math.Max(1, action.Burst)))
+            {
+                return Refuse(FailureCodes.InputNoAck);
+            }
+
+            LastRefusal = "";
+            return true;
         }
 
-        LastRefusal = "";
-        return true;
+        // 组合键写成W+D，逐段解析成虚拟键码后同时按住
+        if (KeyNames.TryParseCombo(key, out int[]? vks))
+        {
+            if (!_injector.SendHeld(vks, Math.Max(0, action.HoldMs)))
+            {
+                return Refuse(FailureCodes.InputNoAck);
+            }
+
+            LastRefusal = "";
+            return true;
+        }
+
+        return Refuse(FailureCodes.UnsupportedKey);
     }
 
     private bool Refuse(string reason)
@@ -282,6 +332,44 @@ internal sealed class Win32KeyInjector : IKeyInjector
 
         uint written = SendInput(3, inputs, Marshal.SizeOf<Input>());
         return written == 3;
+    }
+
+    // 多键先按下后逆序松开，中间保持holdMs，用一次SendInput提交避免逐条之间的时序漂移
+    public bool SendHeld(int[] vks, int holdMs)
+    {
+        if (vks.Length == 0) { return false; }
+
+        var inputs = new Input[vks.Length * 2];
+        for (int i = 0; i < vks.Length; i++)
+        {
+            ushort scan = (ushort)MapVirtualKeyW((uint)vks[i], 0);
+            uint extra = IsExtended(vks[i]) ? KeyEventExtended : 0;
+            inputs[i].Type = InputKeyboard;
+            inputs[i].Union.Keyboard = new KeybdInput
+            {
+                VirtualKey = (ushort)vks[i], ScanCode = scan, Flags = extra
+            };
+
+            int up = vks.Length * 2 - 1 - i;
+            inputs[up].Type = InputKeyboard;
+            inputs[up].Union.Keyboard = new KeybdInput
+            {
+                VirtualKey = (ushort)vks[i], ScanCode = scan, Flags = extra | KeyEventKeyUp
+            };
+        }
+
+        if (SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Input>()) != inputs.Length) { return false; }
+        Thread.Sleep(Math.Max(1, holdMs));
+        return true;
+    }
+
+    // 相对位移，dx/dy为像素增量，不归一化到虚拟桌面
+    public bool SendMouseMove(int dx, int dy)
+    {
+        var inputs = new Input[1];
+        inputs[0].Type = InputMouse;
+        inputs[0].Union.Mouse = new MouseInput { Dx = dx, Dy = dy, Flags = MouseEventMove };
+        return SendInput(1, inputs, Marshal.SizeOf<Input>()) == 1;
     }
 
     // mouseData按DWORD传出，负值按位转成无符号保留补码，SendInput内部按有符号解释

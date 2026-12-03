@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "AGA MCP 连接",
-    "description": "以 stdio 方式运行 aga --mcp，让 agent 观测游戏窗口、按锚点点击、发动作键并编译 IR。",
+    "description": "以 stdio 方式运行 aga --mcp 供 agent 观测游戏窗口，并注册 aga_run_elevated 工具以管理员权限跑 plan（用 aga-runner.exe，避开被 MCP 锁住的 aga.exe）。plan 的 wait 支持裸锚点轮询，等加载/战斗结束不必用固定延时。",
     "detail": "docs/DETAIL.md"
   }
 }

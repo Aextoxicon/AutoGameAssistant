@@ -200,6 +200,62 @@ public class PageActionTests
     }
 
     [Fact]
+    public void Compile_WaitUntilAnchor_Succeeds()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "start_steps": [
+            { "action": "wait", "anchor": "任务完成", "timeout_ms": 300000 },
+            { "action": "wait", "anchor": "资源加载中", "until_gone": true, "timeout_ms": 120000 }
+          ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.False(result.Plan!.StartSteps[0].UntilGone);
+        Assert.True(result.Plan.StartSteps[1].UntilGone);
+        Assert.Equal("资源加载中", result.Plan.StartSteps[1].Anchor);
+    }
+
+    [Fact]
+    public void Compile_UntilGoneOnClick_Fails()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "start_steps": [ { "action": "click", "anchor": "Home", "until_gone": true } ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, x => x.Contains("until_gone"));
+    }
+
+    [Fact]
+    public void Compile_UntilGoneWithoutAnchor_Fails()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "start_steps": [ { "action": "wait", "until_gone": true } ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, x => x.Contains("until_gone") && x.Contains("anchor"));
+    }
+
+    [Fact]
     public void ShouldAcceptClickAtPage_HitsWithoutPress()
     {
         PageActionPlan plan = new()

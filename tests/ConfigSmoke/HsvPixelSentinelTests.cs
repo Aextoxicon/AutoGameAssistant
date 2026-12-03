@@ -37,6 +37,38 @@ public class HsvPixelSentinelTests
     }
 
     [Fact]
+    public void Detect_ReportsCentroidOfMatchedPixels()
+    {
+        RoiFrame frame = Frame(4, 4, (x, y) => x >= 2 && y >= 2 ? ((byte)0, (byte)0, (byte)255) : ((byte)255, (byte)255, (byte)255));
+
+        PixelHit hit = Detect(frame, PixelRect.Whole(4, 4));
+
+        Assert.Equal(4, hit.Matches);
+        Assert.Equal(2.5, hit.CentroidX);
+        Assert.Equal(2.5, hit.CentroidY);
+    }
+
+    [Fact]
+    public void Detect_CentroidIsFrameAbsoluteEvenWithRoiOffset()
+    {
+        RoiFrame frame = Frame(4, 4, (x, y) => x >= 2 && y >= 2 ? ((byte)0, (byte)0, (byte)255) : ((byte)255, (byte)255, (byte)255));
+
+        PixelHit hit = Detect(frame, new PixelRect(2, 2, 2, 2));
+
+        Assert.Equal(2.5, hit.CentroidX);
+        Assert.Equal(2.5, hit.CentroidY);
+    }
+
+    [Fact]
+    public void Detect_CentroidZeroWhenNoMatch()
+    {
+        PixelHit hit = Detect(Frame(4, 4, 255, 255, 255), PixelRect.Whole(4, 4));
+
+        Assert.Equal(0, hit.CentroidX);
+        Assert.Equal(0, hit.CentroidY);
+    }
+
+    [Fact]
     public void Detect_ReportsRatioOverRoiArea()
     {
         RoiFrame frame = Frame(4, 4, (_, y) => y < 2 ? ((byte)0, (byte)0, (byte)255) : ((byte)255, (byte)255, (byte)255));

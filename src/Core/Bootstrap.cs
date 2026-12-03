@@ -42,7 +42,7 @@ public static class Bootstrap
                 Console.Error.WriteLine("--supervise-plan 需要 --job-dir <path>");
                 return 64;
             }
-            return PlanJob.Supervise(options.SupervisePlanPath, options.JobDir);
+            return PlanJob.Supervise(options.SupervisePlanPath, options.JobDir, options.MaxItems, options.Until);
         }
 
         if (options.RunPlanPath is not null)

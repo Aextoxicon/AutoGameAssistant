@@ -1,4 +1,5 @@
 using System.Text.Json;
+using AutoGameAssistant.Core;
 using AutoGameAssistant.Core.Mcp;
 
 namespace AutoGameAssistant.Tests;
@@ -37,6 +38,45 @@ public class PlanJobTests
 
         Assert.Throws<InvalidOperationException>(() => PlanJob.Prepare(plan, root));
         Assert.Empty(Directory.GetDirectories(root));
+    }
+
+    [Fact]
+    public void Prepare_AppendsRepeatControlsToLaunchCommand()
+    {
+        string root = TestPaths.TempDir("jobs");
+        string plan = Path.Combine(root, "plan.json");
+        Directory.CreateDirectory(root);
+        File.WriteAllText(plan, """
+            {"window":"missing","pages":{"main":{"anchors":["开始"]}},"start_steps":[]}
+            """);
+
+        PlanJobStart job = PlanJob.Prepare(plan, root, 200, "2026-12-03T06:00:00");
+
+        Assert.Contains("--max-items 200", job.LaunchCommand);
+        Assert.Contains("--until", job.LaunchCommand);
+    }
+
+    [Fact]
+    public void Parse_ReadsSuperviseRepeatOptions()
+    {
+        CliOptions options = Cli.Parse([
+            CliFlags.SupervisePlan, "plan.json",
+            CliFlags.JobDir, "jobs",
+            CliFlags.MaxItems, "200",
+            CliFlags.Until, "2026-12-03T06:00:00"
+        ]);
+
+        Assert.Equal(200, options.MaxItems);
+        Assert.Equal("2026-12-03T06:00:00", options.Until);
+    }
+
+    [Fact]
+    public void Parse_SuperviseRepeatOptionsDefaultToNull()
+    {
+        CliOptions options = Cli.Parse([CliFlags.SupervisePlan, "plan.json", CliFlags.JobDir, "jobs"]);
+
+        Assert.Null(options.MaxItems);
+        Assert.Null(options.Until);
     }
 
     [Fact]

@@ -89,6 +89,10 @@ public sealed record CliOptions(
     // 后台job supervisor的内部入口，由aga_job_start生成命令后调用
     public string? SupervisePlanPath { get; init; }
     public string? JobDir { get; init; }
+
+    // 长跑控制：累计完成条目上限与截止时间，二者给定时重复起plan直到满足
+    public int? MaxItems { get; init; }
+    public string? Until { get; init; }
 }
 
 //Parse分派与交互菜单共用，改名只改这里
@@ -137,6 +141,8 @@ public static class CliFlags
     public const string RunPlan = "run-plan";
     public const string SupervisePlan = "--supervise-plan";
     public const string JobDir = "--job-dir";
+    public const string MaxItems = "--max-items";
+    public const string Until = "--until";
     public const string Init = "--init";
     public const string Name = "--name";
     public const string Force = "--force";
@@ -200,6 +206,8 @@ public static class Cli
         bool runPlanCommand = false;
         string? supervisePlanPath = null;
         string? jobDir = null;
+        int? maxItems = null;
+        string? until = null;
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -381,6 +389,13 @@ public static class Cli
                 case CliFlags.JobDir when i + 1 < args.Length:
                     jobDir = args[++i];
                     break;
+                case CliFlags.MaxItems when i + 1 < args.Length && int.TryParse(args[i + 1], out int parsedItems):
+                    maxItems = parsedItems;
+                    i++;
+                    break;
+                case CliFlags.Until when i + 1 < args.Length:
+                    until = args[++i];
+                    break;
                 case CliFlags.Help:
                 case CliFlags.ShortHelp:
                     help = true;
@@ -424,7 +439,9 @@ public static class Cli
             RecoverTemplate = recoverTemplate,
             RunPlanPath = runPlanPath,
             SupervisePlanPath = supervisePlanPath,
-            JobDir = jobDir
+            JobDir = jobDir,
+            MaxItems = maxItems,
+            Until = until
         };
     }
 
@@ -575,6 +592,9 @@ public static class Cli
         Console.WriteLine("  --ask                配合--config/--window:输出提示词+配置+屏幕OCR,整段丢给网页模型出plan");
         Console.WriteLine("  --mcp                stdio上跑MCP server,暴露observe/click/press给外部harness");
         Console.WriteLine("  run-plan <plan.json> 执行结构化扫描plan,逐卡OCR检查锚点并输出JSON结果");
+        Console.WriteLine("  --supervise-plan <plan.json> 配 --job-dir 后台守护该plan,失败写 needs_help");
+        Console.WriteLine("  --max-items <n>      配 --supervise-plan,累计完成条目达到n就收尾退出");
+        Console.WriteLine("  --until <时间>       配 --supervise-plan,到该时间收尾退出,ISO或本地时间字符串");
         Console.WriteLine("  --list-windows       列出当前可见窗口标题(hwnd)");
         Console.WriteLine("  -i, --interactive    向导:先选一次性提名或逐步录制,默认关闭;其余命令直接用flags");
         Console.WriteLine("  --help               显示本帮助");

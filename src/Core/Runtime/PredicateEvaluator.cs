@@ -48,7 +48,6 @@ public sealed class PredicateEvaluator
     };
 
     // ROI内命中目标子串的行，求值与定位共用同一份判定
-    // source为空表示全屏找锚点，不限定区域
     public IReadOnlyList<OcrLine> MatchLines(Predicate predicate, ObservationEvidence evidence)
     {
         bool wholeScreen = string.IsNullOrWhiteSpace(predicate.Source);

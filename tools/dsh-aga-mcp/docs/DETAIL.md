@@ -27,14 +27,37 @@
 - `dist/aga.exe` 已构建（`build-aot.bat`），且同目录有 `wgc_capture.dll`。
 - **exe 必须放在工作区之外**（现装到 `%LOCALAPPDATA%\AGA\bin`）：工作区内的 exe 被 DSH 沙箱以受限令牌启动，`IGraphicsCaptureItemInterop::CreateForWindow` 返回 `0x80070005`，所有工具都会报「窗口未找到或捕获/OCR不可用」。同一个 exe 复制到 `%TEMP%` 或 `%LOCALAPPDATA%` 立刻恢复正常，与 cwd、AOT 无关。
 - 目标游戏窗口可见、未最小化（WGC 依赖 DWM 合成）。
-- 设置环境变量 `AGA_REPO` 为 AutoGameAssistant 仓库根目录，例如 `setx AGA_REPO C:\path\to\AutoGameAssistant`；`cwd: '%AGA_REPO%'` 用它解析相对配置路径。
+- `cordis.patch.yml` 里 `command` 与 `cwd` 已写成绝对路径（exe 在 `%LOCALAPPDATA%\AGA\bin`，cwd 是仓库根目录）；换机器时同步改这两行。
 - 坐标不跨 MCP：harness 只传锚点文字与窗口标题。
 
-升级二进制：`build-aot.bat` 后把 `dist\aga.exe` 与 `dist\wgc_capture.dll` 拷到 `%LOCALAPPDATA%\AGA\bin`，再重载本插件。
+升级二进制：`build-aot.bat` 后把 `dist\aga.exe` 与 `dist\wgc_capture.dll` 拷到 `%LOCALAPPDATA%\AGA\bin`，再重载本插件。MCP 常驻进程会锁住 `aga.exe`，所以跑 plan 的提权路径另用一份 `aga-runner.exe`（同一二进制副本）：更新时把 `dist\aga.exe` 复制成 `bin\aga-runner.exe` 即可，不必重启 MCP。
+
+## 以管理员权限跑 plan（`aga_run_elevated`）
+
+游戏窗口是高完整性级别，MCP 的 `aga_click` 会被 UIPI 拦截，跑 plan 必须提权。插件注册了 `aga_run_elevated` 工具，底层是 `elevated-run.ps1`：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/dsh-aga-mcp/elevated-run.ps1 -Plan config/gfl2.daily-full.plan.json
+```
+
+两段式设计：外层非提权脚本用 `Start-Process -Verb RunAs` 启动提权的 PowerShell runner，runner 自己把 `aga-runner.exe run-plan` 的输出和 RC 写进 `build/aga-elevated-*.txt`，外层再读回。原因是提权进程无法继承 DSH 的 stdio 句柄——所以 MCP 观察类工具保持非提权，只有跑 plan 这条路径提权，两者互不干扰。
+
+工具返回 `{ok, rc, output, error}`，`ok` 表示 `RC=0`。战斗 plan 可能跑几分钟，调用时需相应调高工具超时。
 
 ## 配置
 
-`cordis.patch.yml` 插入一行 `@deepseek-ai/dsh-mcp-client`：`serverName: aga`、`transport: stdio`、`command` 为 `%LOCALAPPDATA%\AGA\bin\aga.exe`、`args: ['--mcp']`、`cwd` 为 `%AGA_REPO%`（工具里的相对配置路径按它解析）。
+`cordis.patch.yml` 插入两项：`@deepseek-ai/dsh-mcp-client`（`serverName: aga`、`transport: stdio`、`command` 为 exe 绝对路径、`args: ['--mcp']`、`cwd` 为仓库根目录）和 `@local/aga-mcp`（本插件自身，注册 `aga_run_elevated` 工具）。
+
+## 事件驱动等待（避免固定延时）
+
+`wait` 除 `expect`/`expect_any`（按页面 ID，取锚点命中数最高的页）外，还支持按裸锚点文本轮询，绕开页面打分：
+
+```json
+{ "action": "wait", "anchor": "任务完成", "timeout_ms": 300000 }
+{ "action": "wait", "anchor": "资源加载中", "until_gone": true, "timeout_ms": 120000 }
+```
+
+每 300ms 抓帧 OCR，命中锚点即停（出现模式）/ 锚点消失即停（`until_gone`），超时失败。`anchor`/`anchors` 任一命中即算出现；`until_gone` 要求全部消失。等待期间全局点击照常生效（如「全部跳过」）。
 
 ## 出问题先看
 

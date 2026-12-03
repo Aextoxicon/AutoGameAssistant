@@ -2,13 +2,17 @@
   "name": "@local/aga-mcp",
   "version": "0.1.0",
   "private": true,
-  "description": "Connects the AutoGameAssistant MCP server (aga --mcp) to DeepSeek Harness.",
+  "description": "Connects the AutoGameAssistant MCP server (aga --mcp) to DeepSeek Harness and registers aga_run_elevated to run plans elevated via aga-runner.exe.",
   "type": "module",
+  "main": "./index.js",
   "exports": {
+    ".": "./index.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
   "files": [
+    "index.js",
+    "elevated-run.ps1",
     "cordis.patch.yml",
     "locale/*.json",
     "docs",

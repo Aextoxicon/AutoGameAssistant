@@ -13,7 +13,9 @@ public class SendInputActionSinkTests
         ["cancel"] = "Esc",
         ["move_vec"] = "WASD",
         ["zoom_in"] = "WheelUp",
-        ["zoom_out"] = "WheelDown"
+        ["zoom_out"] = "WheelDown",
+        ["diagonal"] = "W+D",
+        ["look"] = "MouseMove"
     };
 
     [Theory]
@@ -37,6 +39,24 @@ public class SendInputActionSinkTests
     public void KeyNames_CompositeOrUnknown_Rejects(string key)
     {
         Assert.False(KeyNames.TryParse(key, out _));
+    }
+
+    [Theory]
+    [InlineData("W+D", 0x57, 0x44)]
+    [InlineData("Ctrl+R", 0x11, 0x52)]
+    public void KeyNames_Combo_ParsesEachSegment(string key, int first, int second)
+    {
+        Assert.True(KeyNames.TryParseCombo(key, out int[] vks));
+        Assert.Equal([first, second], vks);
+    }
+
+    [Theory]
+    [InlineData("WASD")]
+    [InlineData("W+NoSuchKey")]
+    [InlineData("W+")]
+    public void KeyNames_ComboRejectsBadSegments(string key)
+    {
+        Assert.False(KeyNames.TryParseCombo(key, out _));
     }
 
     [Theory]
@@ -134,6 +154,55 @@ public class SendInputActionSinkTests
     }
 
     [Fact]
+    public void Emit_ComboMap_SendsHeldKeys()
+    {
+        FakeInjector injector = new();
+        SendInputActionSink sink = new(Target, KeyMap, injector, new FakeProbe());
+
+        bool sent = sink.Emit(new ActionIntent("diagonal", 16));
+
+        Assert.True(sent);
+        Assert.Single(injector.Held);
+        Assert.Equal([0x57, 0x44], injector.Held[0].Vks);
+        Assert.Equal(16, injector.Held[0].HoldMs);
+        Assert.Empty(injector.Sent);
+    }
+
+    [Fact]
+    public void Emit_ComboMap_RejectsWhenInjectorRefuses()
+    {
+        FakeInjector injector = new() { AcceptHeld = false };
+        SendInputActionSink sink = new(Target, KeyMap, injector, new FakeProbe());
+
+        Assert.False(sink.Emit(new ActionIntent("diagonal", 16)));
+        Assert.Equal("input_no_ack", sink.LastRefusal);
+    }
+
+    [Fact]
+    public void Emit_MouseMove_RoundDirectionToPixels()
+    {
+        FakeInjector injector = new();
+        SendInputActionSink sink = new(Target, KeyMap, injector, new FakeProbe());
+
+        bool sent = sink.Emit(new ActionIntent("look", 0, Dx: 0.6, Dy: -0.4));
+
+        Assert.True(sent);
+        Assert.Single(injector.Moved);
+        Assert.Equal(1, injector.Moved[0].Dx);
+        Assert.Equal(0, injector.Moved[0].Dy);
+    }
+
+    [Fact]
+    public void Emit_MouseMove_RejectsWhenInjectorRefuses()
+    {
+        FakeInjector injector = new() { AcceptMouseMove = false };
+        SendInputActionSink sink = new(Target, KeyMap, injector, new FakeProbe());
+
+        Assert.False(sink.Emit(new ActionIntent("look", 0, Dx: 1)));
+        Assert.Equal("input_no_ack", sink.LastRefusal);
+    }
+
+    [Fact]
     public void Emit_EmergencyKeyHeld_StaysDisarmed()
     {
         FakeInjector injector = new();
@@ -209,9 +278,13 @@ public class SendInputActionSinkTests
     {
         public bool Accept { get; init; } = true;
         public bool AcceptScroll { get; init; } = true;
+        public bool AcceptHeld { get; init; } = true;
+        public bool AcceptMouseMove { get; init; } = true;
         public bool Available => true;
         public List<(int Vk, int HoldMs, int Burst)> Sent { get; } = [];
         public List<(int Delta, int Times)> Scrolled { get; } = [];
+        public List<(int[] Vks, int HoldMs)> Held { get; } = [];
+        public List<(int Dx, int Dy)> Moved { get; } = [];
 
         public bool Send(int vk, int holdMs, int burst)
         {
@@ -224,6 +297,20 @@ public class SendInputActionSinkTests
         {
             if (!AcceptScroll) { return false; }
             Scrolled.Add((delta, times));
+            return true;
+        }
+
+        public bool SendHeld(int[] vks, int holdMs)
+        {
+            if (!AcceptHeld) { return false; }
+            Held.Add((vks, holdMs));
+            return true;
+        }
+
+        public bool SendMouseMove(int dx, int dy)
+        {
+            if (!AcceptMouseMove) { return false; }
+            Moved.Add((dx, dy));
             return true;
         }
     }

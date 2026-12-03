@@ -4,8 +4,10 @@
       config:
         serverName: aga
         transport: stdio
-        command: '%LOCALAPPDATA%\AGA\bin\aga.exe'
+        command: C:\Users\Lwh20\AppData\Local\AGA\bin\aga.exe
         args: ['--mcp']
-        cwd: '%AGA_REPO%'
+        cwd: C:\Users\Lwh20\Desktop\AutoGameAssistant
         failOnStartupError: true
         toolCallTimeoutMs: 120000
+    - id: aga-elevated
+      name: '@local/aga-mcp'

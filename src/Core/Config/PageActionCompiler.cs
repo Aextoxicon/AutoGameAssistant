@@ -243,6 +243,16 @@ public static class PageActionCompiler
                     errors.Add($"{at}.at_pct 坐标必须在 0~1");
                 }
             }
+            if (step.UntilGone && step.Action != "wait")
+            {
+                errors.Add($"{at}.until_gone 仅支持 wait");
+            }
+            if (step.Action == "wait" && step.UntilGone
+                && string.IsNullOrWhiteSpace(step.Anchor)
+                && (step.Anchors.Count == 0 || step.Anchors.Any(string.IsNullOrWhiteSpace)))
+            {
+                errors.Add($"{at}.until_gone 需要 anchor 或 anchors");
+            }
             if (step.Action is "press" or "next" && string.IsNullOrWhiteSpace(step.Key))
             {
                 errors.Add($"{at} 缺少 key");
