@@ -3,6 +3,8 @@ namespace AutoGameAssistant.Contracts;
 public sealed class PageActionPlan
 {
     public string Window { get; set; } = "";
+    // 右上角关闭/跳过按钮的公用坐标，close动作默认点这里
+    public double[] ClosePct { get; set; } = [0.96, 0.058];
     public Dictionary<string, PageActionPage> Pages { get; set; } = [];
     public List<PageActionStep> StartSteps { get; set; } = [];
     public PageActionLoop? Loop { get; set; }

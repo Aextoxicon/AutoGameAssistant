@@ -58,6 +58,16 @@ public sealed record CliOptions(
 
     public int PickRadius { get; init; } = 20;
 
+    // 用BMP截图跑小地图空间读数，不需要窗口
+    public string? SpatialFramePath { get; init; }
+
+    // 直接抓窗口跑小地图空间读数
+    public string? SpatialWindowTitle { get; init; }
+
+    public double SpatialGain { get; init; } = 0.10;
+
+    public double SpatialTol { get; init; } = 12;
+
     // -i交互式问答，默认关闭保持命令行可复现
     public bool Interactive { get; init; }
 
@@ -120,6 +130,10 @@ public static class CliFlags
     public const string Window = "--window";
     public const string Loop = "--loop";
     public const string Pick = "--pick";
+    // 离线帧跑小地图空间读数，真机前先验逻辑
+    public const string SpatialFrame = "--spatial-frame";
+    // 直接抓窗口跑小地图空间读数，不需要MCP
+    public const string SpatialWindow = "--spatial-window";
     public const string At = "--at";
     public const string Radius = "--radius";
     public const string Arm = "--arm";
@@ -187,6 +201,8 @@ public static class Cli
         string? episodeWindow = null;
         string? loopId = null;
         string? pickPath = null;
+        string? spatialPath = null;
+        string? spatialWindow = null;
         string? pickAt = null;
         int pickRadius = 20;
         bool arm = false;
@@ -296,6 +312,12 @@ public static class Cli
                     break;
                 case CliFlags.Pick when i + 1 < args.Length:
                     pickPath = args[++i];
+                    break;
+                case CliFlags.SpatialFrame when i + 1 < args.Length:
+                    spatialPath = args[++i];
+                    break;
+                case CliFlags.SpatialWindow when i + 1 < args.Length:
+                    spatialWindow = args[++i];
                     break;
                 case CliFlags.At when i + 1 < args.Length:
                     pickAt = args[++i];
@@ -423,6 +445,8 @@ public static class Cli
             EpisodeWindow = episodeWindow,
             LoopId = loopId,
             PickPath = pickPath,
+            SpatialFramePath = spatialPath,
+            SpatialWindowTitle = spatialWindow,
             PickAt = pickAt,
             PickRadius = pickRadius,
             Arm = arm,
@@ -577,6 +601,7 @@ public static class Cli
         Console.WriteLine("  --out <文件>         配合--observe把JSONL写到文件，配合--recover-template指定模板输出路径");
         Console.WriteLine("  --snapshot <文件>    配合--read/--observe把首帧存成BMP(标定颜色与图标模板用)");
         Console.WriteLine("  --pick <bmp>         从截图采样一块区域的颜色，输出可粘贴的哨兵配置");
+        Console.WriteLine("  --spatial-frame <bmp> 离线帧跑小地图空间读数：朝向/目标方位/可走距离+走或转(dx)");
         Console.WriteLine("  --at <x,y>           采样中心像素坐标，不给则采样整帧");
         Console.WriteLine("  --radius <n>         采样半径像素，默认20");
         Console.WriteLine("  --only-changed       配合--observe，画面无变化的帧只留tick与digest");

@@ -7,6 +7,7 @@ using AutoGameAssistant.Core.Exec.Pixel;
 using AutoGameAssistant.Core.Mcp;
 using AutoGameAssistant.Core.Model;
 using AutoGameAssistant.Core.Runtime;
+using AutoGameAssistant.Core.Spatial;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -81,6 +82,23 @@ public static class Bootstrap
         if (options.PickPath is not null)
         {
             return RunPick(options.PickPath, options.PickAt, options.PickRadius);
+        }
+
+        if (options.SpatialFramePath is not null)
+        {
+            return RunSpatial(options.SpatialFramePath, options.SpatialGain, options.SpatialTol);
+        }
+
+        if (options.SpatialWindowTitle is not null)
+        {
+            RoiFrame liveFrame = McpTools.CaptureFrame(options.SpatialWindowTitle);
+            if (liveFrame.Bgra.Length == 0)
+            {
+                Console.Error.WriteLine("窗口未找到或捕获不可用");
+                return 1;
+            }
+
+            return RunSpatialReading(liveFrame, options.SpatialGain, options.SpatialTol);
         }
 
         if (options.InitGame is not null)
@@ -321,6 +339,68 @@ public static class Bootstrap
         int exitCode = ExitCodes.For(result.Failure, replayOk);
         Console.WriteLine($"  exit      {exitCode}");
         return exitCode;
+    }
+
+    // 离线帧跑一次小地图空间读数，先验算法再上真机
+    private static int RunSpatial(string bmpPath, double gain, double tol)
+    {
+        RoiFrame frame;
+        try { frame = FrameImage.LoadBmp(bmpPath); }
+        catch (IOException e)
+        {
+            Console.Error.WriteLine($"读取截图失败: {e.Message}");
+            return 77;
+        }
+        catch (InvalidDataException e)
+        {
+            Console.Error.WriteLine($"截图格式不支持: {e.Message}");
+            return 77;
+        }
+
+        return RunSpatialReading(frame, gain, tol);
+    }
+
+    private static int RunSpatialReading(RoiFrame frame, double gain, double tol)
+    {
+        var options = new SpatialOptions(GainDegPerPx: gain, TolDeg: tol);
+        SpatialReading? reading = MinimapSpatial.Measure(frame, options);
+        if (reading is null)
+        {
+            Console.WriteLine("{\"ok\":false,\"error\":\"arrow_not_found\"}");
+            return 1;
+        }
+
+        string action = MinimapSpatial.Decide(reading, options);
+        double turnSource = action == "turn_to_open" ? reading.OpenDirDeg : reading.Err ?? 0;
+        int dx = action == "walk" ? 0 : MinimapSpatial.TurnDx(turnSource, gain);
+
+        using var stream = new MemoryStream();
+        using (var w = new Utf8JsonWriter(stream, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
+        {
+            w.WriteStartObject();
+            w.WriteBoolean("ok", true);
+            w.WriteString("action", action);
+            w.WriteNumber("dx", dx);
+            w.WriteNumber("heading", Math.Round(reading.Heading, 1));
+            WriteOpt(w, "bearing", reading.Bearing);
+            WriteOpt(w, "err", reading.Err);
+            w.WriteNumber("along_px", Math.Round(reading.AlongPx, 1));
+            WriteOpt(w, "lateral_px", reading.LateralPx);
+            w.WriteNumber("clearance_px", reading.ClearancePx);
+            w.WriteString("blocked_by", reading.BlockedBy);
+            w.WriteNumber("open_dir_deg", reading.OpenDirDeg);
+            w.WriteNumber("open_clearance_px", reading.OpenClearancePx);
+            w.WriteEndObject();
+        }
+
+        Console.WriteLine(Encoding.UTF8.GetString(stream.ToArray()));
+        return 0;
+    }
+
+    private static void WriteOpt(Utf8JsonWriter writer, string name, double? value)
+    {
+        if (value is { } v) { writer.WriteNumber(name, Math.Round(v, 1)); }
+        else { writer.WriteNull(name); }
     }
 
     // 从截图采样一块区域的颜色，直接给出可粘贴的哨兵配置

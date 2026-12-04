@@ -28,6 +28,10 @@ public static class PageActionCompiler
 
         List<string> errors = [];
         if (string.IsNullOrWhiteSpace(plan.Window)) { errors.Add("window 不能为空"); }
+        if (plan.ClosePct is not { Length: 2 } || plan.ClosePct.Any(v => v is < 0 or > 1))
+        {
+            errors.Add("close_pct 必须是 0~1 的两个坐标");
+        }
         if (plan.Pages.Count == 0) { errors.Add("pages 不能为空"); }
         foreach ((string id, PageActionPage page) in plan.Pages)
         {
@@ -178,7 +182,7 @@ public static class PageActionCompiler
         {
             PageActionStep step = steps[i];
             string at = $"{path}[{i}]";
-            if (step.Action is not ("click" or "click_any" or "click_at" or "click_if" or "press" or "back" or "next" or "wait" or "stop_if" or "skip_iteration_if" or "drag" or "mouse_move"))
+            if (step.Action is not ("click" or "click_any" or "click_at" or "click_if" or "close" or "press" or "back" or "next" or "wait" or "stop_if" or "skip_iteration_if" or "drag" or "mouse_move"))
             {
                 errors.Add($"{at}.action 不支持: {step.Action}");
             }
@@ -225,6 +229,11 @@ public static class PageActionCompiler
                 {
                     errors.Add($"{at}.at_pct 坐标必须在 0~1");
                 }
+            }
+            if (step.Action == "close" && step.AtPct is { } closeOverride
+                && (closeOverride.Length != 2 || closeOverride.Any(v => v is < 0 or > 1)))
+            {
+                errors.Add($"{at}.at_pct 覆盖坐标必须在 0~1 且长度为2");
             }
             if (step.Action == "drag")
             {

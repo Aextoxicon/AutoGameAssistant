@@ -209,7 +209,7 @@ public sealed class PageActionExecutor
                 if (page is not null && (page == step.SkipIfPage || step.SkipIfPages.Contains(page))) { return PageStepStatus.Continue; }
             }
         }
-        if (step.Action is "click" or "click_any" or "click_at" or "click_if" or "press" or "next" or "back" or "drag" or "mouse_move"
+        if (step.Action is "click" or "click_any" or "click_at" or "click_if" or "close" or "press" or "next" or "back" or "drag" or "mouse_move"
             && !EnsureForeground(hwnd, out error))
         {
             return PageStepStatus.Failed;
@@ -358,6 +358,15 @@ public sealed class PageActionExecutor
             if (obs is null) { error = "捕获失败"; return PageStepStatus.Failed; }
             if (!ClickIfHit(obs.Lines, step)) { return PageStepStatus.Continue; }
             if (!McpTools.ClickAt(hwnd, step.AtPct![0], step.AtPct[1], new Win32FocusProbe(), injector, out _, out _, out error))
+            {
+                return PageStepStatus.Failed;
+            }
+        }
+        else if (step.Action == "close")
+        {
+            double[] pct = step.AtPct ?? plan.ClosePct;
+            if (pct.Length != 2
+                || !McpTools.ClickAt(hwnd, pct[0], pct[1], new Win32FocusProbe(), injector, out _, out _, out error))
             {
                 return PageStepStatus.Failed;
             }

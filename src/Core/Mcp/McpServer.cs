@@ -9,6 +9,7 @@ using AutoGameAssistant.Core.Exec.Input;
 using AutoGameAssistant.Core.Exec.Ocr;
 using AutoGameAssistant.Core.Exec.Pixel;
 using AutoGameAssistant.Core.Runtime;
+using AutoGameAssistant.Core.Spatial;
 
 namespace AutoGameAssistant.Core.Mcp;
 
@@ -106,6 +107,9 @@ public static class McpServer
         WriteTool(w, "aga_pick", "在窗口当前画面里按点位取色,回ROI的pct与HSV哨兵区间(指认颜色锚点用)", """
             {"type":"object","properties":{"window":{"type":"string","description":"窗口标题子串"},"at":{"type":"string","description":"像素坐标 x,y,与pct二选一"},"pct":{"type":"string","description":"归一化坐标 x,y(0~1),与at二选一"},"radius":{"type":"integer","description":"取样半径像素,默认20"}},"required":["window"]}
             """);
+        WriteTool(w, "aga_spatial", "小地图空间读数:箭头朝向+青色目标方位+沿朝向射线可走距离,直接给走/转(dx)/转向开阔", """
+            {"type":"object","properties":{"window":{"type":"string","description":"窗口标题子串"},"gain":{"type":"number","description":"度/鼠标像素,第一人称约0.10,第三人称约0.45","default":0.1},"tol":{"type":"number","description":"直走允许的角度误差(度)","default":12},"settle_ms":{"type":"integer","description":"抓帧前等待毫秒,0~10000"}},"required":["window"]}
+            """);
         WriteTool(w, "aga_job_start", "准备后台页面动作任务,返回job_id/status_path和启动命令;必须用DSH pwsh后台工具(run_in_background=true)执行launch_command后结束回合,成功静默,needs_help时由后台任务退出通知Agent", """
             {"type":"object","properties":{"plan":{"type":"string","description":"已存在的通用页面动作 plan JSON 路径"}},"required":["plan"]}
             """);
@@ -150,6 +154,7 @@ public static class McpServer
                 "aga_press" => Press(raw),
                 "aga_compile" => Compile(raw),
                 "aga_pick" => Pick(raw),
+                "aga_spatial" => Spatial(raw),
                 "aga_job_start" => JobStart(raw),
                 "aga_run_plan" => RunPlan(raw),
                 _ => ($"unknown tool: {name}", true)
@@ -467,9 +472,62 @@ public static class McpServer
         return (PickJson(pick), false);
     }
 
-    private static string PickJson(PickOutcome pick)
+    // 小地图空间读数：给朝向/目标方位/可走距离，并按误差直接给走或转的dx
+    private static (string, bool) Spatial(JsonElement? args)
     {
+        string? window = Str(args, "window");
+        if (string.IsNullOrWhiteSpace(window)) { return (ErrText("缺少 window"), true); }
+
+        Settle(IntArg(args, "settle_ms", 0));
+        RoiFrame frame = McpTools.CaptureFrame(window);
+        if (frame.Bgra.Length == 0)
+        {
+            return (ErrText("窗口未找到或捕获不可用"), true);
+        }
+
+        var options = new SpatialOptions(
+            GainDegPerPx: DoubleArg(args, "gain", 0.10),
+            TolDeg: DoubleArg(args, "tol", 12));
+        SpatialReading? reading = MinimapSpatial.Measure(frame, options);
+        if (reading is null)
+        {
+            return (ErrText("小地图箭头未识别，可能不在游玩画面或小地图被遮挡"), true);
+        }
+
+        string action = MinimapSpatial.Decide(reading, options);
+        double turnSource = action == "turn_to_open" ? reading.OpenDirDeg : reading.Err ?? 0;
+        int dx = action == "walk" ? 0 : MinimapSpatial.TurnDx(turnSource, options.GainDegPerPx);
+
         using var stream = new MemoryStream();
+        using (var writer = NewWriter(stream))
+        {
+            writer.WriteStartObject();
+            writer.WriteBoolean("ok", true);
+            writer.WriteString("action", action);
+            writer.WriteNumber("dx", dx);
+            writer.WriteNumber("heading", Math.Round(reading.Heading, 1));
+            WriteNullableNumber(writer, "bearing", reading.Bearing);
+            WriteNullableNumber(writer, "err", reading.Err);
+            writer.WriteNumber("along_px", Math.Round(reading.AlongPx, 1));
+            WriteNullableNumber(writer, "lateral_px", reading.LateralPx);
+            writer.WriteNumber("clearance_px", reading.ClearancePx);
+            writer.WriteString("blocked_by", reading.BlockedBy);
+            writer.WriteNumber("open_dir_deg", reading.OpenDirDeg);
+            writer.WriteNumber("open_clearance_px", reading.OpenClearancePx);
+            writer.WriteEndObject();
+        }
+
+        return (Encoding.UTF8.GetString(stream.ToArray()), false);
+    }
+
+    private static void WriteNullableNumber(Utf8JsonWriter writer, string name, double? value)
+    {
+        if (value is { } v) { writer.WriteNumber(name, Math.Round(v, 1)); }
+        else { writer.WriteNull(name); }
+    }
+
+    private static string PickJson(PickOutcome pick)
+    {        using var stream = new MemoryStream();
         using (var writer = NewWriter(stream))
         {
             writer.WriteStartObject();
@@ -509,6 +567,17 @@ public static class McpServer
         {
             JsonValueKind.Number when v.TryGetInt32(out int number) => number,
             JsonValueKind.String when int.TryParse(v.GetString(), out int parsed) => parsed,
+            _ => fallback
+        };
+    }
+
+    private static double DoubleArg(JsonElement? args, string key, double fallback)
+    {
+        if (args is not { } a || !a.TryGetProperty(key, out JsonElement v)) { return fallback; }
+        return v.ValueKind switch
+        {
+            JsonValueKind.Number when v.TryGetDouble(out double number) => number,
+            JsonValueKind.String when double.TryParse(v.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed) => parsed,
             _ => fallback
         };
     }

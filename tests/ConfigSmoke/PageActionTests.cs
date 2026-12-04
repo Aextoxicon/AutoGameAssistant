@@ -235,6 +235,60 @@ public class PageActionTests
     }
 
     [Fact]
+    public void Compile_CloseAction_UsesSharedClosePct()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "close_pct": [0.93, 0.06],
+          "pages": { "home": { "anchors": ["Home"] } },
+          "start_steps": [ { "action": "close" } ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal([0.93, 0.06], result.Plan!.ClosePct);
+        Assert.Equal("close", result.Plan.StartSteps[0].Action);
+    }
+
+    [Fact]
+    public void Compile_CloseActionDefaultPct()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "start_steps": [ { "action": "close" } ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal([0.96, 0.058], result.Plan!.ClosePct);
+    }
+
+    [Fact]
+    public void Compile_InvalidClosePct_Fails()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "close_pct": [1.2, 0.05],
+          "pages": { "home": { "anchors": ["Home"] } },
+          "start_steps": []
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, x => x.Contains("close_pct"));
+    }
+
+    [Fact]
     public void Compile_DoublePressOnClick_Fails()
     {
         const string json = """
