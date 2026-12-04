@@ -178,9 +178,24 @@ public static class PageActionCompiler
         {
             PageActionStep step = steps[i];
             string at = $"{path}[{i}]";
-            if (step.Action is not ("click" or "click_any" or "click_at" or "click_if" or "press" or "back" or "next" or "wait" or "stop_if" or "skip_iteration_if" or "drag"))
+            if (step.Action is not ("click" or "click_any" or "click_at" or "click_if" or "press" or "back" or "next" or "wait" or "stop_if" or "skip_iteration_if" or "drag" or "mouse_move"))
             {
                 errors.Add($"{at}.action 不支持: {step.Action}");
+            }
+            if (step.Action == "mouse_move")
+            {
+                if (step.Dx == 0 && step.Dy == 0)
+                {
+                    errors.Add($"{at}.mouse_move 需要非零 dx/dy");
+                }
+                else if (step.Dx is < -4000 or > 4000 || step.Dy is < -4000 or > 4000)
+                {
+                    errors.Add($"{at}.dx/dy 必须在 -4000~4000");
+                }
+            }
+            else if (step.Dx != 0 || step.Dy != 0)
+            {
+                errors.Add($"{at}.dx/dy 仅支持 mouse_move");
             }
             if (step.Action == "stop_if" && !allowStop)
             {
@@ -303,6 +318,14 @@ public static class PageActionCompiler
             if (step.PressGapMs is < 0 or > 10000)
             {
                 errors.Add($"{at}.press_gap_ms 必须在 0~10000");
+            }
+            if (step.HoldMs is < 0 or > 10000)
+            {
+                errors.Add($"{at}.hold_ms 必须在 0~10000");
+            }
+            if (step.HoldMs > 0 && step.Action is not ("press" or "next"))
+            {
+                errors.Add($"{at}.hold_ms 仅支持 press/next");
             }
             if (step.IntervalMs is < 0 or > 10000)
             {

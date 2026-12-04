@@ -293,6 +293,83 @@ public class McpTests
     }
 
     [Fact]
+    public void PressKey_HoldMsReachesInjector()
+    {
+        var injector = new McpInjector();
+        bool ok = McpTools.PressKey(new IntPtr(1), "W", null, injector, 1, out _, 1200);
+
+        Assert.True(ok);
+        Assert.Equal(0x57, injector.LastVk);
+        Assert.Equal(1200, injector.LastHoldMs);
+    }
+
+    [Fact]
+    public void PressKey_MiddleClickUsesMiddleButton()
+    {
+        var injector = new McpInjector();
+        bool ok = McpTools.PressKey(new IntPtr(1), "MButton", null, injector, 1, out string err);
+
+        Assert.True(ok);
+        Assert.Equal("", err);
+        Assert.Equal(1, injector.MiddleClicks);
+        Assert.Null(injector.LastVk);
+    }
+
+    [Fact]
+    public void PressKey_ComboUsesSendHeld()
+    {
+        var injector = new McpInjector();
+        bool ok = McpTools.PressKey(new IntPtr(1), "Shift+W", null, injector, 1, out string err, 900);
+
+        Assert.True(ok);
+        Assert.Equal("", err);
+        Assert.Null(injector.LastVk);
+        Assert.Equal(("16,87", 900), injector.LastHeld);
+    }
+
+    [Fact]
+    public void PressKey_DefaultHoldMsIsTap()
+    {
+        var injector = new McpInjector();
+        bool ok = McpTools.PressKey(new IntPtr(1), "W", null, injector, 1, out _);
+
+        Assert.True(ok);
+        Assert.Equal(20, injector.LastHoldMs);
+    }
+
+    [Fact]
+    public void MouseMove_SendsDelta()
+    {
+        var injector = new McpInjector();
+        bool ok = McpTools.MouseMove(new IntPtr(1), 120, -35, injector, out string err);
+
+        Assert.True(ok);
+        Assert.Equal("", err);
+        Assert.Equal((120, -35), injector.LastMouseMove);
+    }
+
+    [Fact]
+    public void MouseMove_RejectsZeroDelta()
+    {
+        var injector = new McpInjector();
+        bool ok = McpTools.MouseMove(new IntPtr(1), 0, 0, injector, out string err);
+
+        Assert.False(ok);
+        Assert.Contains("非零", err);
+        Assert.Null(injector.LastMouseMove);
+    }
+
+    [Fact]
+    public void MouseMove_FailsWhenSendFails()
+    {
+        var injector = new McpInjector { AcceptMouseMove = false };
+        bool ok = McpTools.MouseMove(new IntPtr(1), 10, 0, injector, out string err);
+
+        Assert.False(ok);
+        Assert.Contains("鼠标移动失败", err);
+    }
+
+    [Fact]
     public void PressKey_FailsOnUnparseableKey()
     {
         var keyMap = new Dictionary<string, string> { ["confirm"] = "XX" };
@@ -693,15 +770,20 @@ public class McpTests
         public bool AcceptClick { get; init; } = true;
         public bool AcceptScroll { get; init; } = true;
         public bool AcceptDrag { get; init; } = true;
+        public bool AcceptMouseMove { get; init; } = true;
         public bool Available => true;
         public (int X, int Y)? LastClick { get; private set; }
         public (int X1, int Y1, int X2, int Y2, int Ms)? LastDrag { get; private set; }
+        public (int Dx, int Dy)? LastMouseMove { get; private set; }
+        public (string Vks, int HoldMs)? LastHeld { get; private set; }
         public int? LastVk { get; private set; }
+        public int? LastHoldMs { get; private set; }
         public int SendCount { get; private set; }
         public (int Delta, int Times)? LastScroll { get; private set; }
         public bool Send(int vk, int holdMs, int burst)
         {
             LastVk = vk;
+            LastHoldMs = holdMs;
             SendCount++;
             return Accept;
         }
@@ -722,6 +804,26 @@ public class McpTests
         {
             LastDrag = (x1, y1, x2, y2, ms);
             return AcceptDrag;
+        }
+
+        public bool SendMouseMove(int dx, int dy)
+        {
+            LastMouseMove = (dx, dy);
+            return AcceptMouseMove;
+        }
+
+        public bool SendHeld(int[] vks, int holdMs)
+        {
+            LastHeld = (string.Join(",", vks), holdMs);
+            return true;
+        }
+
+        public int MiddleClicks { get; private set; }
+
+        public bool SendMiddleClick()
+        {
+            MiddleClicks++;
+            return Accept;
         }
     }
 

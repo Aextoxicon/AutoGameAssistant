@@ -73,6 +73,8 @@ public sealed class PageActionStep
     public bool DoublePress { get; set; }
     // 默认80ms
     public int PressGapMs { get; set; } = 80;
+    // 按住时长，0表示点按
+    public int HoldMs { get; set; }
     // 大于0时按该间隔重复press/next/click_at，直到expect页出现或timeout_ms耗尽
     public int IntervalMs { get; set; }
     public int TimeoutMs { get; set; }
@@ -94,4 +96,7 @@ public sealed class PageActionStep
     public double[]? FromPct { get; set; }
     public double[]? ToPct { get; set; }
     public int DragMs { get; set; } = 500;
+    // mouse_move的相对位移像素，模拟裸鼠标移动转视角
+    public int Dx { get; set; }
+    public int Dy { get; set; }
 }

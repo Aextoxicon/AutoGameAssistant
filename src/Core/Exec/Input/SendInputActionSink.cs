@@ -136,6 +136,9 @@ public interface IKeyInjector
     // 多键同时按住holdMs后逆序松开，默认不支持
     bool SendHeld(int[] vks, int holdMs) => false;
 
+    // 鼠标中键单击，游戏里常用于视野回正，默认不支持
+    bool SendMiddleClick() => false;
+
     // 鼠标相对移动，dx/dy为像素增量，默认不支持
     bool SendMouseMove(int dx, int dy) => false;
 
@@ -383,6 +386,8 @@ internal sealed class Win32KeyInjector : IKeyInjector
     private const uint MouseEventLeftDown = 0x0002;
     private const uint MouseEventLeftUp = 0x0004;
     private const uint MouseEventWheel = 0x0800;
+    private const uint MouseEventMiddleDown = 0x0020;
+    private const uint MouseEventMiddleUp = 0x0040;
     private const uint MouseEventAbsolute = 0x8000;
     private const uint MouseEventVirtualDesk = 0x4000;
 
@@ -474,6 +479,15 @@ internal sealed class Win32KeyInjector : IKeyInjector
         inputs[0].Type = InputMouse;
         inputs[0].Union.Mouse = new MouseInput { Flags = flags };
         return SendInput(1, inputs, Marshal.SizeOf<Input>()) == 1;
+    }
+
+    public bool SendMiddleClick() =>
+        SendMouseButton(MouseEventMiddleDown) && SleepThenMiddleUp();
+
+    private static bool SleepThenMiddleUp()
+    {
+        Thread.Sleep(50);
+        return SendMouseButton(MouseEventMiddleUp);
     }
 
     // 先按下再逆序松开，两次SendInput之间保持holdMs

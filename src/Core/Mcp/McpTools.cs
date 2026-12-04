@@ -311,6 +311,25 @@ public static class McpTools
         return true;
     }
 
+    public static bool MouseMove(IntPtr hwnd, int dx, int dy, IKeyInjector injector, out string error)
+    {
+        error = "";
+        if (dx == 0 && dy == 0)
+        {
+            error = "mouse_move 需要非零 dx/dy";
+            return false;
+        }
+
+        if (!injector.SendMouseMove(dx, dy))
+        {
+            error = "SendInput鼠标移动失败";
+            return false;
+        }
+
+        WindowObservationService.Invalidate(hwnd);
+        return true;
+    }
+
     // verb→key_map→SendInput，keyMap为null时只按verb名直发（单字符键）
     public static bool Press(
         string title,
@@ -339,7 +358,8 @@ public static class McpTools
         IReadOnlyDictionary<string, string>? keyMap,
         IKeyInjector injector,
         int times,
-        out string error)
+        out string error,
+        int holdMs = 20)
     {
         error = "";
 
@@ -358,6 +378,33 @@ public static class McpTools
             return true;
         }
 
+        if (key.Equals("MButton", StringComparison.OrdinalIgnoreCase)
+            || key.Equals("Middle", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!injector.SendMiddleClick())
+            {
+                error = "SendInput中键失败";
+                return false;
+            }
+
+            WindowObservationService.Invalidate(hwnd);
+            return true;
+        }
+
+        int hold = Math.Max(0, holdMs);
+        if (KeyNames.TryParseCombo(key, out int[]? combo))
+        {
+            if (!injector.SendHeld(combo, Math.Max(1, hold)))
+            {
+                WindowObservationService.Invalidate(hwnd);
+                error = "SendInput组合键失败";
+                return false;
+            }
+
+            WindowObservationService.Invalidate(hwnd);
+            return true;
+        }
+
         if (!KeyNames.TryParse(key, out int vk))
         {
             error = $"动作 {verb} 映射到键 {key} 无法解析";
@@ -365,9 +412,10 @@ public static class McpTools
         }
 
         int count = Math.Max(1, times);
+
         for (int i = 0; i < count; i++)
         {
-            if (!injector.Send(vk, 20, 1))
+            if (!injector.Send(vk, hold, 1))
             {
                 WindowObservationService.Invalidate(hwnd);
                 error = "SendInput按键失败";

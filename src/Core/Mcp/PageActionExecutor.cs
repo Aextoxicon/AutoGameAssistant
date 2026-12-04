@@ -172,12 +172,14 @@ public sealed class PageActionExecutor
         IKeyInjector injector,
         int times,
         int gapMs,
-        out string error)
+        out string error,
+        int holdMs = 0)
     {
         error = "";
+        int hold = holdMs > 0 ? holdMs : 20;
         for (int i = 0; i < times; i++)
         {
-            if (!McpTools.PressKey(hwnd, key, null, injector, 1, out error)) { return false; }
+            if (!McpTools.PressKey(hwnd, key, null, injector, 1, out error, hold)) { return false; }
             if (i + 1 < times) { Thread.Sleep(Math.Clamp(gapMs, 0, 10000)); }
         }
         return true;
@@ -207,7 +209,7 @@ public sealed class PageActionExecutor
                 if (page is not null && (page == step.SkipIfPage || step.SkipIfPages.Contains(page))) { return PageStepStatus.Continue; }
             }
         }
-        if (step.Action is "click" or "click_any" or "click_at" or "click_if" or "press" or "next" or "back" or "drag"
+        if (step.Action is "click" or "click_any" or "click_at" or "click_if" or "press" or "next" or "back" or "drag" or "mouse_move"
             && !EnsureForeground(hwnd, out error))
         {
             return PageStepStatus.Failed;
@@ -262,7 +264,7 @@ public sealed class PageActionExecutor
                         if (ApplyGlobals(plan, hwnd, injector, current)) { current = McpTools.ObserveWindow(plan.Window, null); }
                         if (ShouldAcceptPressPage(pressed, plan, current?.Lines, step.Expect, step.ExpectAny)) { reached = true; break; }
                     }
-                    if (!PressTimes(hwnd, step.Key!, injector, times, step.PressGapMs, out error)) { return PageStepStatus.Failed; }
+                    if (!PressTimes(hwnd, step.Key!, injector, times, step.PressGapMs, out error, step.HoldMs)) { return PageStepStatus.Failed; }
                     pressed = true;
                     Thread.Sleep(Math.Clamp(step.IntervalMs, 1, 10000));
                 }
@@ -282,7 +284,7 @@ public sealed class PageActionExecutor
                 SleepWithGlobals(plan, hwnd, injector, step.WaitMs);
                 return PageStepStatus.Continue;
             }
-            if (!PressTimes(hwnd, step.Key!, injector, times, step.PressGapMs, out error)) { return PageStepStatus.Failed; }
+            if (!PressTimes(hwnd, step.Key!, injector, times, step.PressGapMs, out error, step.HoldMs)) { return PageStepStatus.Failed; }
         }
         else if (step.Action == "click_at")
         {
@@ -341,6 +343,14 @@ public sealed class PageActionExecutor
             {
                 return PageStepStatus.Failed;
             }
+        }
+        else if (step.Action == "mouse_move")
+        {
+            if (!McpTools.MouseMove(hwnd, step.Dx, step.Dy, injector, out error))
+            {
+                return PageStepStatus.Failed;
+            }
+            SleepWithGlobals(plan, hwnd, injector, step.WaitMs);
         }
         else if (step.Action == "click_if")
         {

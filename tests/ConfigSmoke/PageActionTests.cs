@@ -120,6 +120,121 @@ public class PageActionTests
     }
 
     [Fact]
+    public void Compile_HoldMs_Succeeds()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "start_steps": [
+            { "action": "press", "key": "W", "hold_ms": 1200, "wait_ms": 500 }
+          ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal(1200, result.Plan!.StartSteps[0].HoldMs);
+    }
+
+    [Fact]
+    public void Compile_HoldMsOutOfRange_Fails()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "start_steps": [
+            { "action": "press", "key": "W", "hold_ms": 20000 }
+          ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, x => x.Contains("hold_ms"));
+    }
+
+    [Fact]
+    public void Compile_HoldMsOnClick_Fails()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "start_steps": [
+            { "action": "click", "anchor": "Home", "hold_ms": 300 }
+          ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, x => x.Contains("hold_ms"));
+    }
+
+    [Fact]
+    public void Compile_MouseMove_Succeeds()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "start_steps": [
+            { "action": "mouse_move", "dx": 120, "dy": -40, "wait_ms": 200 }
+          ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal(120, result.Plan!.StartSteps[0].Dx);
+        Assert.Equal(-40, result.Plan.StartSteps[0].Dy);
+    }
+
+    [Fact]
+    public void Compile_MouseMoveZero_Fails()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "start_steps": [
+            { "action": "mouse_move", "dx": 0, "dy": 0 }
+          ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, x => x.Contains("mouse_move"));
+    }
+
+    [Fact]
+    public void Compile_DxOnNonMouseMove_Fails()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "start_steps": [
+            { "action": "click_at", "at_pct": [0.5, 0.5], "dx": 10 }
+          ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, x => x.Contains("dx/dy"));
+    }
+
+    [Fact]
     public void Compile_DoublePressOnClick_Fails()
     {
         const string json = """
