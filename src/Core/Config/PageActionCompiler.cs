@@ -182,9 +182,36 @@ public static class PageActionCompiler
         {
             PageActionStep step = steps[i];
             string at = $"{path}[{i}]";
-            if (step.Action is not ("click" or "click_any" or "click_at" or "click_if" or "close" or "press" or "back" or "next" or "wait" or "stop_if" or "skip_iteration_if" or "drag" or "mouse_move"))
+            if (step.Action is not ("click" or "click_any" or "click_at" or "click_if" or "close" or "press" or "back" or "next" or "wait" or "stop_if" or "skip_iteration_if" or "drag" or "mouse_move" or "walk_to"))
             {
                 errors.Add($"{at}.action 不支持: {step.Action}");
+            }
+            if (step.Action == "walk_to")
+            {
+                if (Math.Abs(step.NavGain) is < 0.01 or > 2)
+                {
+                    errors.Add($"{at}.nav_gain 绝对值必须在 0.01~2");
+                }
+                if (step.NavTol is < 1 or > 90)
+                {
+                    errors.Add($"{at}.nav_tol 必须在 1~90");
+                }
+                if (step.NavTicks is < 1 or > 3000)
+                {
+                    errors.Add($"{at}.nav_ticks 必须在 1~3000");
+                }
+                if (step.NavArrivePx is < 0 or > 200)
+                {
+                    errors.Add($"{at}.nav_arrive_px 必须在 0~200");
+                }
+                if (step.NavStallTicks is < 2 or > 200)
+                {
+                    errors.Add($"{at}.nav_stall_ticks 必须在 2~200");
+                }
+                if (step.NavHoldMs is < 50 or > 5000)
+                {
+                    errors.Add($"{at}.nav_hold_ms 必须在 50~5000");
+                }
             }
             if (step.Action == "mouse_move")
             {

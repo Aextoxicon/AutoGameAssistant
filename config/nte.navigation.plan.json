@@ -1,0 +1,12 @@
+{
+  "window": "异环  ",
+  "pages": {
+    "gameplay": { "anchors": ["ESC"] }
+  },
+  "global_keys": [
+    { "anchors": ["按下进行追踪"], "key": "V", "cooldown_ms": 8000 }
+  ],
+  "start_steps": [
+    { "action": "wait", "wait_ms": 500 }
+  ]
+}

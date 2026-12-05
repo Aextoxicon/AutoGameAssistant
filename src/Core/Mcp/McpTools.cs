@@ -209,7 +209,7 @@ public static class McpTools
         (double Cx, double Cy)? pct = AnchorPct(lines, anchor, w, h);
         if (pct is null)
         {
-            error = $"锚点「{anchor}」不在当前画面里";
+            error = $"锚点“{anchor}”不在当前画面里";
             return false;
         }
 

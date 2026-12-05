@@ -24,6 +24,7 @@ publish/
 native/**/x64/
 native/**/[Dd]ebug/
 native/**/[Rr]elease/
+native/third_party/opencv/
 
 *.dll
 *.lib

@@ -101,4 +101,19 @@ public sealed class PageActionStep
     // mouse_move的相对位移像素，模拟裸鼠标移动转视角
     public int Dx { get; set; }
     public int Dy { get; set; }
+
+    // walk_to按小地图闭环走位：转向与前进交替，直到接近目标或停滞
+    public double NavGain { get; set; } = 0.10;
+    public double NavTol { get; set; } = 15;
+    public int NavTicks { get; set; } = 120;
+    public double NavArrivePx { get; set; } = 6;
+    public int NavStallTicks { get; set; } = 10;
+    // walk_to每拍前进的按住时长
+    public int NavHoldMs { get; set; } = 800;
+    // 开走前先转一格量出度/像素，视角切换后不必改配置
+    public bool NavAutoGain { get; set; } = true;
+    public int NavProbeDx { get; set; } = 200;
+    // 游戏卡顿：转视角后等渲染落地的时长，其他动作之间的通用间隔
+    public int NavTurnSettleMs { get; set; } = 500;
+    public int NavGapMs { get; set; } = 200;
 }

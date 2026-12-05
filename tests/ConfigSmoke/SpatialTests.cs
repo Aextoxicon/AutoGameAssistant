@@ -32,12 +32,18 @@ public class SpatialTests
         }
     }
 
-    // 朝上的奶油色三角，质心约(120,122)，尖端(120,104)，面积约168px
+    // 朝上的小箭头，大三角头在上，小梯形尾在下，两块分离模拟游戏内图标
     private static void PaintArrow(byte[] buf)
     {
-        for (int y = 104; y <= 132; y++)
+        for (int y = 100; y <= 118; y++)
         {
-            int half = (y - 104) / 5;
+            int half = (y - 100) / 2;
+            for (int x = 120 - half; x <= 120 + half; x++) { Set(buf, W, x, y, 255, 231, 149); }
+        }
+        int[] tail = [2, 3, 3, 2, 1, 0];
+        for (int y = 121; y <= 126; y++)
+        {
+            int half = tail[y - 121];
             for (int x = 120 - half; x <= 120 + half; x++) { Set(buf, W, x, y, 255, 231, 149); }
         }
     }
@@ -104,7 +110,7 @@ public class SpatialTests
             Fill(buf, 110, 110, 110);
             PaintArrow(buf);
             PaintCyan(buf, 120, 60);
-            for (int y = 96; y <= 104; y++)
+            for (int y = 88; y <= 96; y++)
             {
                 for (int x = 80; x <= 160; x++) { Set(buf, W, x, y, 30, 120, 40); }
             }
@@ -116,6 +122,99 @@ public class SpatialTests
         Assert.Equal("veg", reading.BlockedBy);
         Assert.True(reading.ClearancePx < 25);
         Assert.Equal("turn_to_open", MinimapSpatial.Decide(reading, options));
+    }
+
+    // 更宽的箭头，大三角头在上，小梯形尾在下，两块分离
+    private static void PaintWideArrow(byte[] buf)
+    {
+        for (int y = 100; y <= 118; y++)
+        {
+            int half = (y - 100) * 3 / 4;
+            for (int x = 120 - half; x <= 120 + half; x++) { Set(buf, W, x, y, 255, 231, 149); }
+        }
+        int[] tail = [3, 4, 4, 3, 2, 1];
+        for (int y = 121; y <= 126; y++)
+        {
+            int half = tail[y - 121];
+            for (int x = 120 - half; x <= 120 + half; x++) { Set(buf, W, x, y, 255, 231, 149); }
+        }
+    }
+
+    [Fact]
+    public void Measure_WideArrow_HeadingFromTailToHead()
+    {
+        RoiFrame frame = MakeFrame((buf, w) =>
+        {
+            Fill(buf, 110, 110, 110);
+            PaintWideArrow(buf);
+            PaintCyan(buf, 120, 60);
+        });
+
+        SpatialReading reading = MinimapSpatial.Measure(frame, new SpatialOptions())!;
+
+        double headingOff = (reading.Heading + 180) % 360 - 180;
+        Assert.True(Math.Abs(headingOff) <= 10, $"heading={reading.Heading}");
+        Assert.InRange(reading.Err!.Value, -10, 10);
+    }
+
+    // 小地图左上角有青色UI条，旧算法全局平均会把目标方位拉偏
+    [Fact]
+    public void Measure_CyanUiBarDoesNotHijackTargetBearing()
+    {
+        RoiFrame frame = MakeFrame((buf, w) =>
+        {
+            Fill(buf, 110, 110, 110);
+            PaintArrow(buf);
+            for (int y = 36; y <= 50; y++)
+            {
+                for (int x = 30; x <= 75; x++) { Set(buf, W, x, y, 0, 230, 230); }
+            }
+            PaintCyan(buf, 200, 120);
+        });
+
+        SpatialReading reading = MinimapSpatial.Measure(frame, new SpatialOptions())!;
+
+        Assert.InRange(reading.Err!.Value, 70, 110);
+        Assert.Equal("turn", MinimapSpatial.Decide(reading, new SpatialOptions()));
+    }
+
+    // 朝deg方向画分离箭头，头在前尾在后
+    private static void PaintArrowHeading(byte[] buf, double deg)
+    {
+        double rad = deg * Math.PI / 180;
+        double ux = Math.Sin(rad), uy = -Math.Cos(rad);
+        double vx = -uy, vy = ux;
+        for (int t = -6; t <= 12; t++)
+        {
+            int half = (12 - t) / 2;
+            for (int s = -half; s <= half; s++)
+            {
+                Set(buf, W, (int)Math.Round(120 + ux * t + vx * s), (int)Math.Round(120 + uy * t + vy * s), 255, 231, 149);
+            }
+        }
+        int[] tailWidth = [2, 3, 3, 2, 1, 0];
+        for (int k = 0; k < 6; k++)
+        {
+            int half = tailWidth[k];
+            for (int s = -half; s <= half; s++)
+            {
+                Set(buf, W, (int)Math.Round(120 + ux * (-10 - k) + vx * s), (int)Math.Round(120 + uy * (-10 - k) + vy * s), 255, 231, 149);
+            }
+        }
+    }
+
+    [Fact]
+    public void Measure_ArrowRotated_HeadingFollowsTailToHead()
+    {
+        RoiFrame frame = MakeFrame((buf, w) =>
+        {
+            Fill(buf, 110, 110, 110);
+            PaintArrowHeading(buf, 90);
+            PaintCyan(buf, 120, 60);
+        });
+
+        SpatialReading reading = MinimapSpatial.Measure(frame, new SpatialOptions())!;
+        Assert.InRange(reading.Heading, 82, 98);
     }
 
     [Fact]

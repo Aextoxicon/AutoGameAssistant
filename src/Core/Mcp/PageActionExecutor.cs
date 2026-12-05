@@ -4,6 +4,7 @@ using AutoGameAssistant.Core.Exec.Input;
 using AutoGameAssistant.Core.Exec.Ocr;
 using AutoGameAssistant.Core.Exec.Pixel;
 using AutoGameAssistant.Core.Runtime;
+using AutoGameAssistant.Core.Spatial;
 
 namespace AutoGameAssistant.Core.Mcp;
 
@@ -151,8 +152,168 @@ public sealed class PageActionExecutor
         return true;
     }
 
-    internal static bool StopIfHit(IReadOnlyList<OcrLine> lines, PageActionStep step)
+    // 小地图闭环走位：每拍只抓帧算朝向与目标方位，转够就前进，接近或停滞即结束
+    private static bool WalkTo(
+        PageActionPlan plan,
+        PageActionStep step,
+        IntPtr hwnd,
+        IKeyInjector injector,
+        out string error)
     {
+        error = "";
+        var options = new SpatialOptions(
+            GainDegPerPx: step.NavGain != 0 ? step.NavGain : 0.10,
+            TolDeg: step.NavTol > 0 ? step.NavTol : 12);
+        int maxTicks = Math.Clamp(step.NavTicks > 0 ? step.NavTicks : 120, 1, 3000);
+        int holdMs = Math.Clamp(step.NavHoldMs > 0 ? step.NavHoldMs : 800, 50, 5000);
+        double arrivePx = step.NavArrivePx > 0 ? step.NavArrivePx : 6;
+        int stallLimit = Math.Clamp(step.NavStallTicks > 0 ? step.NavStallTicks : 10, 2, 200);
+        int turnSettleMs = Math.Clamp(step.NavTurnSettleMs, 0, 5000);
+        int gapMs = Math.Clamp(step.NavGapMs, 0, 5000);
+        string key = string.IsNullOrWhiteSpace(step.Key) ? "W" : step.Key;
+
+        // 视角灵敏度随第一/第三人称变化，开走前转一格量出真实增益
+        if (step.NavAutoGain)
+        {
+            int probeDx = Math.Clamp(step.NavProbeDx, 40, 2000);
+            double? before = ReadHeading(plan.Window, options);
+            if (before is { } h0 && McpTools.MouseMove(hwnd, probeDx, 0, injector, out error))
+            {
+                Thread.Sleep(turnSettleMs);
+                double? after = ReadHeading(plan.Window, options);
+                if (after is { } h1)
+                {
+                    double measured = WrapDeg(h1 - h0) / probeDx;
+                    if (Math.Abs(measured) >= 0.02 && Math.Abs(measured) <= 1.0)
+                    {
+                        options = options with { GainDegPerPx = measured };
+                    }
+                }
+            }
+        }
+
+        double bestAlong = double.MaxValue;
+        int stall = 0;
+        int turnStreak = 0;
+        double? prevHeading = null;
+        int prevDx = 0;
+        var trace = new List<string>();
+        for (int tick = 0; tick < maxTicks; tick++)
+        {
+            RoiFrame frame = McpTools.CaptureFrame(plan.Window);
+            if (frame.Bgra.Length == 0)
+            {
+                error = "导航抓帧失败";
+                return false;
+            }
+
+            SpatialReading? reading = MinimapSpatial.Measure(frame, options);
+            if (reading is null)
+            {
+                error = "小地图箭头未识别";
+                return false;
+            }
+            double rawHeading = reading.Heading;
+
+            // 上一拍转视角的实际响应比一次性标定可靠，逐拍校正增益的符号与大小
+            if (step.NavAutoGain && prevDx != 0 && Math.Abs(prevDx) >= 30 && prevHeading is { } ph)
+            {
+                double observed = WrapDeg(rawHeading - ph) / prevDx;
+                if (Math.Abs(observed) >= 0.02 && Math.Abs(observed) <= 1.0)
+                {
+                    options = options with { GainDegPerPx = observed };
+                }
+            }
+
+            // 目标点就在正前方身边时才算到达，侧后方不算
+            if (reading.Bearing is not null
+                && reading.AlongPx >= 0
+                && reading.AlongPx <= arrivePx
+                && Math.Abs(reading.LateralPx ?? 0) <= arrivePx * 2)
+            {
+                error = "";
+                return true;
+            }
+
+            string action = MinimapSpatial.Decide(reading, options);
+            // 转了好几拍还对不齐就直接走，靠停滞检测兜底，避免原地打转
+            if (action != "walk" && turnStreak >= 8) { action = "walk"; }
+
+            int dx = 0;
+            if (action == "walk")
+            {
+                turnStreak = 0;
+                if (!McpTools.PressKey(hwnd, key, null, injector, 1, out error, holdMs)) { return false; }
+            }
+            else
+            {
+                double turnSource = action == "turn_to_open" ? reading.OpenDirDeg : reading.Err ?? 0;
+                dx = Math.Clamp(MinimapSpatial.TurnDx(turnSource, options.GainDegPerPx), -100, 100);
+                if (dx == 0)
+                {
+                    action = "walk";
+                    turnStreak = 0;
+                    if (!McpTools.PressKey(hwnd, key, null, injector, 1, out error, holdMs)) { return false; }
+                }
+                else
+                {
+                    turnStreak++;
+                    if (!McpTools.MouseMove(hwnd, dx, 0, injector, out error)) { return false; }
+                    // 转视角后游戏需要时间渲染，抓早了拿到旧帧会反复误判
+                    Thread.Sleep(turnSettleMs);
+                }
+            }
+            trace.Add($"t{tick}:{action} g={options.GainDegPerPx:0.000} h={reading.Heading:0} b={reading.Bearing?.ToString("0") ?? "-"} e={reading.Err?.ToString("0") ?? "-"} dx={dx} along={reading.AlongPx:0} lat={reading.LateralPx?.ToString("0") ?? "-"} bk={reading.BlockedBy} tgt={reading.TargetX?.ToString("0") ?? "-"},{reading.TargetY?.ToString("0") ?? "-"}");
+            if (reading.TargetX is { } tx && reading.TargetY is { } ty)
+            {
+                options = options with { PreferredTargetX = tx, PreferredTargetY = ty };
+            }
+            prevHeading = rawHeading;
+            prevDx = dx;
+
+            // 转向不改变along，只在实际前进的拍子上判停滞
+            if (action == "walk" && reading.Bearing is not null)
+            {
+                if (reading.AlongPx < bestAlong - 2)
+                {
+                    bestAlong = reading.AlongPx;
+                    stall = 0;
+                }
+                else
+                {
+                    stall++;
+                }
+            }
+
+            if (stall >= stallLimit)
+            {
+                error = $"导航停滞: along_px={reading.AlongPx:0.0} blocked={reading.BlockedBy} | {string.Join("; ", trace)}";
+                return false;
+            }
+
+            Thread.Sleep(gapMs);
+        }
+
+        error = $"导航超过{maxTicks}拍仍未接近目标 | {string.Join("; ", trace)}";
+        return false;
+    }
+
+    // 只读朝向，用于增益标定与调试
+    private static double? ReadHeading(string window, SpatialOptions options)
+    {
+        RoiFrame frame = McpTools.CaptureFrame(window);
+        if (frame.Bgra.Length == 0) { return null; }
+        return MinimapSpatial.Measure(frame, options)?.Heading;
+    }
+
+    private static double WrapDeg(double a)
+    {
+        double r = (a + 180) % 360;
+        if (r < 0) { r += 360; }
+        return r - 180;
+    }
+
+    internal static bool StopIfHit(IReadOnlyList<OcrLine> lines, PageActionStep step)    {
         IEnumerable<string> targets = step.Anchors.Count > 0
             ? step.Anchors
             : step.Anchor is not null ? [step.Anchor] : [];
@@ -340,6 +501,13 @@ public sealed class PageActionExecutor
             if (step.Expect is not null
                 && !WaitForPage(plan, hwnd, injector, step.Expect, out error,
                     step.TimeoutMs > 0 ? step.TimeoutMs : 6000))
+            {
+                return PageStepStatus.Failed;
+            }
+        }
+        else if (step.Action == "walk_to")
+        {
+            if (!WalkTo(plan, step, hwnd, injector, out error))
             {
                 return PageStepStatus.Failed;
             }

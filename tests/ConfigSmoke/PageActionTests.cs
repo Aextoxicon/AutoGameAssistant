@@ -254,8 +254,47 @@ public class PageActionTests
     }
 
     [Fact]
-    public void Compile_CloseActionDefaultPct()
+    public void Compile_WalkTo_UsesSpatialDefaults()
     {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "start_steps": [ { "action": "walk_to", "nav_ticks": 60 } ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        PageActionStep step = result.Plan!.StartSteps[0];
+        Assert.Equal("walk_to", step.Action);
+        Assert.Equal(60, step.NavTicks);
+        Assert.Equal(0.10, step.NavGain);
+        Assert.Equal(15, step.NavTol);
+        Assert.Equal(500, step.NavTurnSettleMs);
+        Assert.Equal(200, step.NavGapMs);
+    }
+
+    [Fact]
+    public void Compile_WalkToBadGain_Fails()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "start_steps": [ { "action": "walk_to", "nav_gain": 5 } ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, e => e.Contains("nav_gain"));
+    }
+
+    [Fact]
+    public void Compile_CloseActionDefaultPct()    {
         const string json = """
         {
           "window": "Game",

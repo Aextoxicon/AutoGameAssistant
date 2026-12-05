@@ -25,7 +25,7 @@
 ## 运行前提
 
 - `dist/aga.exe` 已构建（`build-aot.bat`），且同目录有 `wgc_capture.dll`。
-- **exe 必须放在工作区之外**（现装到 `%LOCALAPPDATA%\AGA\bin`）：工作区内的 exe 被 DSH 沙箱以受限令牌启动，`IGraphicsCaptureItemInterop::CreateForWindow` 返回 `0x80070005`，所有工具都会报「窗口未找到或捕获/OCR不可用」。同一个 exe 复制到 `%TEMP%` 或 `%LOCALAPPDATA%` 立刻恢复正常，与 cwd、AOT 无关。
+- **exe 必须放在工作区之外**（现装到 `%LOCALAPPDATA%\AGA\bin`）：工作区内的 exe 被 DSH 沙箱以受限令牌启动，`IGraphicsCaptureItemInterop::CreateForWindow` 返回 `0x80070005`，所有工具都会报“窗口未找到或捕获/OCR不可用”。同一个 exe 复制到 `%TEMP%` 或 `%LOCALAPPDATA%` 立刻恢复正常，与 cwd、AOT 无关。
 - 目标游戏窗口可见、未最小化（WGC 依赖 DWM 合成）。
 - `cordis.patch.yml` 里 `command` 与 `cwd` 已写成绝对路径（exe 在 `%LOCALAPPDATA%\AGA\bin`，cwd 是仓库根目录）；换机器时同步改这两行。
 - 坐标不跨 MCP：harness 只传锚点文字与窗口标题。
@@ -57,10 +57,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/dsh-aga-mcp/elevated-r
 { "action": "wait", "anchor": "资源加载中", "until_gone": true, "timeout_ms": 120000 }
 ```
 
-每 300ms 抓帧 OCR，命中锚点即停（出现模式）/ 锚点消失即停（`until_gone`），超时失败。`anchor`/`anchors` 任一命中即算出现；`until_gone` 要求全部消失。等待期间全局点击照常生效（如「全部跳过」）。
+每 300ms 抓帧 OCR，命中锚点即停（出现模式）/ 锚点消失即停（`until_gone`），超时失败。`anchor`/`anchors` 任一命中即算出现；`until_gone` 要求全部消失。等待期间全局点击照常生效（如“全部跳过”）。
 
 ## 出问题先看
 
 1. `aga --mcp` 手动跑一次，喂 initialize/tools/list 看是否回 JSON-RPC。
-2. 工具返回「窗口未找到或捕获/OCR不可用」：窗口标题子串不对，或 `wgc_capture.dll` 不在 exe 旁。
+2. 工具返回“窗口未找到或捕获/OCR不可用”：窗口标题子串不对，或 `wgc_capture.dll` 不在 exe 旁。
 3. 连接不上时 `failOnStartupError: true` 会让插件激活失败，先修好再重载。
