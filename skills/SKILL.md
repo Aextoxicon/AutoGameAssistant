@@ -159,6 +159,17 @@ aga_compile 烘焙 IR → 产出 path
 - `待人工确认`：探索期问过用户的问题、标了 hypothesis 的步骤
 - `验证建议`：让用户跑 `--check` 看能不能过、`--arm` 看真机能不能走完
 
+## 九、识别层颜色阈值（配置化）
+
+小地图识别用两个可配置的颜色阈值，换游戏只改配置、不改 core。刻度用 OCV 口径：H 0–179，S/V 0–255。
+
+| 信号 | 配置字段 | HSV 默认值 |
+|---|---|---|
+| 角色箭头（米黄） | `SpatialOptions.ArrowBand` | H 15–35 / S 60–160 / V 220–255 |
+| 目标点（青色） | `SpatialOptions.TargetBand` | H 80–105 / S 90–255 / V 140–255 |
+
+换游戏时用 `aga_pick` 在新画面取色，把区间写进对应字段。目标点区间写窄会漏检，表现为 `bearing=null`。
+
 ## schema 知识
 
 - IR / 游戏配置的字段含义、op 枚举、verb 表、断言写法：查 `config/template.json` 的 `_schema_notes`，那是唯一真相，本手册不抄写以免漂移。

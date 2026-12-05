@@ -19,111 +19,110 @@ public class SendInputActionSinkTests
         ["swipe"] = "Drag:-0.5,0"
     };
 
-    [Theory]
-    [InlineData("E", 0x45)]
-    [InlineData("e", 0x45)]
-    [InlineData("7", 0x37)]
-    [InlineData("Esc", 0x1B)]
-    [InlineData("space", 0x20)]
-    [InlineData(" Enter ", 0x0D)]
-    public void KeyNames_SingleKey_Parses(string key, int expected)
+    [Fact]
+    public void KeyNames_Parse()
     {
-        Assert.True(KeyNames.TryParse(key, out int vk));
-        Assert.Equal(expected, vk);
+        (string Key, int Vk)[] valid =
+        [
+            ("E", 0x45), ("e", 0x45), ("7", 0x37), ("Esc", 0x1B),
+            ("space", 0x20), (" Enter ", 0x0D)
+        ];
+        foreach ((string key, int vk) in valid)
+        {
+            Assert.True(KeyNames.TryParse(key, out int actual), key);
+            Assert.Equal(vk, actual);
+        }
+
+        string[] invalid = ["WASD", "MouseMove", "", "NoSuchKey"];
+        foreach (string key in invalid)
+        {
+            Assert.False(KeyNames.TryParse(key, out _), key);
+        }
     }
 
-    [Theory]
-    [InlineData("WASD")]
-    [InlineData("MouseMove")]
-    [InlineData("")]
-    [InlineData("NoSuchKey")]
-    public void KeyNames_CompositeOrUnknown_Rejects(string key)
+    [Fact]
+    public void KeyNames_ParseCombo()
     {
-        Assert.False(KeyNames.TryParse(key, out _));
+        (string Key, int[] Vks)[] valid =
+        [
+            ("W+D", [0x57, 0x44]), ("Ctrl+R", [0x11, 0x52])
+        ];
+        foreach ((string key, int[] vks) in valid)
+        {
+            Assert.True(KeyNames.TryParseCombo(key, out int[] actual), key);
+            Assert.Equal(vks, actual);
+        }
+
+        string[] invalid = ["WASD", "W+NoSuchKey", "W+"];
+        foreach (string key in invalid)
+        {
+            Assert.False(KeyNames.TryParseCombo(key, out _), key);
+        }
     }
 
-    [Theory]
-    [InlineData("W+D", 0x57, 0x44)]
-    [InlineData("Ctrl+R", 0x11, 0x52)]
-    public void KeyNames_Combo_ParsesEachSegment(string key, int first, int second)
+    [Fact]
+    public void KeyNames_ParseWheel()
     {
-        Assert.True(KeyNames.TryParseCombo(key, out int[] vks));
-        Assert.Equal([first, second], vks);
+        (string Key, int Delta)[] valid =
+        [
+            ("WheelUp", 120), ("wheelup", 120), ("WheelDown", -120), (" WHEELDOWN ", -120)
+        ];
+        foreach ((string key, int delta) in valid)
+        {
+            Assert.True(KeyNames.TryParseWheel(key, out int actual), key);
+            Assert.Equal(delta, actual);
+        }
+
+        string[] invalid = ["E", "WASD", "", "Wheel"];
+        foreach (string key in invalid)
+        {
+            Assert.False(KeyNames.TryParseWheel(key, out _), key);
+        }
     }
 
-    [Theory]
-    [InlineData("WASD")]
-    [InlineData("W+NoSuchKey")]
-    [InlineData("W+")]
-    public void KeyNames_ComboRejectsBadSegments(string key)
+    [Fact]
+    public void KeyNames_ParseDrag()
     {
-        Assert.False(KeyNames.TryParseCombo(key, out _));
+        (string Key, double Dx, double Dy)[] valid =
+        [
+            ("Drag:-0.5,0", -0.5, 0), (" drag:0.25,-0.75 ", 0.25, -0.75), ("Drag:0,0", 0, 0)
+        ];
+        foreach ((string key, double dx, double dy) in valid)
+        {
+            Assert.True(KeyNames.TryParseDrag(key, out double px, out double py), key);
+            Assert.Equal(dx, px, 4);
+            Assert.Equal(dy, py, 4);
+        }
+
+        string[] invalid = ["Drag", "Drag:1", "Drag:x,0", "MouseMove", ""];
+        foreach (string key in invalid)
+        {
+            Assert.False(KeyNames.TryParseDrag(key, out _, out _), key);
+        }
     }
 
-    [Theory]
-    [InlineData("WheelUp", 120)]
-    [InlineData("wheelup", 120)]
-    [InlineData("WheelDown", -120)]
-    [InlineData(" WHEELDOWN ", -120)]
-    public void KeyNames_Wheel_ParsesToDelta(string key, int expected)
+    [Fact]
+    public void KeyNames_ParseDragAt()
     {
-        Assert.True(KeyNames.TryParseWheel(key, out int delta));
-        Assert.Equal(expected, delta);
-    }
+        (string Key, double X1, double Y1, double X2, double Y2)[] valid =
+        [
+            ("Drag:0.93,0.56,0.74,0.56", 0.93, 0.56, 0.74, 0.56),
+            (" drag:0.1,0.2,0.3,0.4 ", 0.1, 0.2, 0.3, 0.4)
+        ];
+        foreach ((string key, double x1, double y1, double x2, double y2) in valid)
+        {
+            Assert.True(KeyNames.TryParseDragAt(key, out double a, out double b, out double c, out double d), key);
+            Assert.Equal(x1, a, 4);
+            Assert.Equal(y1, b, 4);
+            Assert.Equal(x2, c, 4);
+            Assert.Equal(y2, d, 4);
+        }
 
-    [Theory]
-    [InlineData("E")]
-    [InlineData("WASD")]
-    [InlineData("")]
-    [InlineData("Wheel")]
-    public void KeyNames_Wheel_RejectsNonWheel(string key)
-    {
-        Assert.False(KeyNames.TryParseWheel(key, out _));
-    }
-
-    [Theory]
-    [InlineData("Drag:-0.5,0", -0.5, 0)]
-    [InlineData(" drag:0.25,-0.75 ", 0.25, -0.75)]
-    [InlineData("Drag:0,0", 0, 0)]
-    public void KeyNames_Drag_ParsesDelta(string key, double dx, double dy)
-    {
-        Assert.True(KeyNames.TryParseDrag(key, out double px, out double py));
-        Assert.Equal(dx, px, 4);
-        Assert.Equal(dy, py, 4);
-    }
-
-    [Theory]
-    [InlineData("Drag")]
-    [InlineData("Drag:1")]
-    [InlineData("Drag:x,0")]
-    [InlineData("MouseMove")]
-    [InlineData("")]
-    public void KeyNames_Drag_RejectsBadFormat(string key)
-    {
-        Assert.False(KeyNames.TryParseDrag(key, out _, out _));
-    }
-
-    [Theory]
-    [InlineData("Drag:0.93,0.56,0.74,0.56", 0.93, 0.56, 0.74, 0.56)]
-    [InlineData(" drag:0.1,0.2,0.3,0.4 ", 0.1, 0.2, 0.3, 0.4)]
-    public void KeyNames_DragAt_ParsesFixedPoints(
-        string key, double x1, double y1, double x2, double y2)
-    {
-        Assert.True(KeyNames.TryParseDragAt(key, out double a, out double b, out double c, out double d));
-        Assert.Equal(x1, a, 4);
-        Assert.Equal(y1, b, 4);
-        Assert.Equal(x2, c, 4);
-        Assert.Equal(y2, d, 4);
-    }
-
-    [Theory]
-    [InlineData("Drag:-0.5,0")]
-    [InlineData("Drag:1,2,3")]
-    [InlineData("Drag:x,0.5,0.3,0.5")]
-    [InlineData("Drag")]
-    public void KeyNames_DragAt_RejectsBadFormat(string key)
-    {
-        Assert.False(KeyNames.TryParseDragAt(key, out _, out _, out _, out _));
+        string[] invalid = ["Drag:-0.5,0", "Drag:1,2,3", "Drag:x,0.5,0.3,0.5", "Drag"];
+        foreach (string key in invalid)
+        {
+            Assert.False(KeyNames.TryParseDragAt(key, out _, out _, out _, out _), key);
+        }
     }
 
     [Fact]

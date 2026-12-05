@@ -18,6 +18,15 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <Target Name="CopyVisionDll" AfterTargets="Build">
+    <Copy SourceFiles="..\..\native\aga_vision\x64\Release\aga_vision.dll"
+          DestinationFolder="$(OutDir)"
+          Condition="Exists('..\..\native\aga_vision\x64\Release\aga_vision.dll')" />
+    <Copy SourceFiles="..\..\native\third_party\opencv\opencv\build\x64\vc16\bin\opencv_world4100.dll"
+          DestinationFolder="$(OutDir)"
+          Condition="Exists('..\..\native\third_party\opencv\opencv\build\x64\vc16\bin\opencv_world4100.dll')" />
+  </Target>
+
   <ItemGroup>
     <ProjectReference Include="..\..\src\Contracts\Contracts.csproj" />
     <ProjectReference Include="..\..\src\Core\Core.csproj" />

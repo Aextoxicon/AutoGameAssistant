@@ -35,4 +35,17 @@
           DestinationFolder="$(PublishDir)" Condition="Exists('$(PublishDir)')" />
   </Target>
 
+  <!-- OCV桥接DLL随aga一起发布 -->
+  <Target Name="CopyVisionDll" AfterTargets="Build;Publish"
+          Condition="Exists('$(MSBuildThisFileDirectory)..\..\native\aga_vision\x64\Release\aga_vision.dll')">
+    <Copy SourceFiles="..\..\native\aga_vision\x64\Release\aga_vision.dll"
+          DestinationFolder="$(OutDir)" />
+    <Copy SourceFiles="..\..\native\third_party\opencv\opencv\build\x64\vc16\bin\opencv_world4100.dll"
+          DestinationFolder="$(OutDir)" />
+    <Copy SourceFiles="..\..\native\aga_vision\x64\Release\aga_vision.dll"
+          DestinationFolder="$(PublishDir)" Condition="Exists('$(PublishDir)')" />
+    <Copy SourceFiles="..\..\native\third_party\opencv\opencv\build\x64\vc16\bin\opencv_world4100.dll"
+          DestinationFolder="$(PublishDir)" Condition="Exists('$(PublishDir)')" />
+  </Target>
+
 </Project>

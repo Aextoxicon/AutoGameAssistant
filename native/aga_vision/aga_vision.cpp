@@ -1,8 +1,23 @@
 #include <opencv2/core.hpp>
 #include <opencv2/imgproc.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <vector>
+
+struct VisionComponent
+{
+    double cx;
+    double cy;
+    int area;
+    int minX;
+    int minY;
+    int maxX;
+    int maxY;
+};
+
+static_assert(sizeof(VisionComponent) == 40, "VisionComponent must match C# layout");
 
 extern "C"
 {
@@ -31,6 +46,69 @@ extern "C"
             cv::resize(gray, dst, cv::Size(out_w, out_h), 0, 0, cv::INTER_AREA);
             std::memcpy(out_gray, dst.data, static_cast<size_t>(out_w) * out_h);
             return 1;
+        }
+        catch (...) { return 0; }
+    }
+
+    __declspec(dllexport) int aga_vision_components(
+        const uint8_t* bgra, int w, int h, int stride,
+        int roiX, int roiY, int roiW, int roiH,
+        double hMin, double hMax, double sMin, double sMax, double vMin, double vMax,
+        int minArea, int maxOut, VisionComponent* out)
+    {
+        if (!bgra || !out || w <= 0 || h <= 0 || stride < w * 4 || maxOut <= 0) { return 0; }
+        int x0 = std::max(0, roiX);
+        int y0 = std::max(0, roiY);
+        int x1 = std::min(w, roiX + roiW);
+        int y1 = std::min(h, roiY + roiH);
+        if (x1 <= x0 || y1 <= y0) { return 0; }
+
+        try
+        {
+            cv::Mat src(y1 - y0, x1 - x0, CV_8UC4,
+                        const_cast<uint8_t*>(bgra + static_cast<size_t>(y0) * stride + static_cast<size_t>(x0) * 4),
+                        static_cast<size_t>(stride));
+            cv::Mat bgr;
+            cv::Mat hsv;
+            cv::cvtColor(src, bgr, cv::COLOR_BGRA2BGR);
+            cv::cvtColor(bgr, hsv, cv::COLOR_BGR2HSV);
+            cv::Mat mask;
+            if (hMin <= hMax)
+            {
+                cv::inRange(hsv, cv::Scalar(hMin, sMin, vMin), cv::Scalar(hMax, sMax, vMax), mask);
+            }
+            else
+            {
+                cv::Mat a, b;
+                cv::inRange(hsv, cv::Scalar(hMin, sMin, vMin), cv::Scalar(179, sMax, vMax), a);
+                cv::inRange(hsv, cv::Scalar(0, sMin, vMin), cv::Scalar(hMax, sMax, vMax), b);
+                cv::bitwise_or(a, b, mask);
+            }
+
+            cv::Mat labels, stats, centroids;
+            int n = cv::connectedComponentsWithStats(mask, labels, stats, centroids, 4);
+            std::vector<VisionComponent> found;
+            found.reserve(n > 0 ? n - 1 : 0);
+            for (int i = 1; i < n; i++)
+            {
+                int area = stats.at<int>(i, cv::CC_STAT_AREA);
+                if (area < minArea) { continue; }
+                VisionComponent c{};
+                c.cx = centroids.at<double>(i, 0) + x0;
+                c.cy = centroids.at<double>(i, 1) + y0;
+                c.area = area;
+                c.minX = stats.at<int>(i, cv::CC_STAT_LEFT) + x0;
+                c.minY = stats.at<int>(i, cv::CC_STAT_TOP) + y0;
+                c.maxX = c.minX + stats.at<int>(i, cv::CC_STAT_WIDTH) - 1;
+                c.maxY = c.minY + stats.at<int>(i, cv::CC_STAT_HEIGHT) - 1;
+                found.push_back(c);
+            }
+            std::sort(found.begin(), found.end(), [](const VisionComponent& a, const VisionComponent& b) {
+                return a.area > b.area;
+            });
+            int k = std::min(static_cast<int>(found.size()), maxOut);
+            std::memcpy(out, found.data(), static_cast<size_t>(k) * sizeof(VisionComponent));
+            return k;
         }
         catch (...) { return 0; }
     }

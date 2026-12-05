@@ -1,4 +1,5 @@
 using AutoGameAssistant.Core.Exec.Capture;
+using AutoGameAssistant.Core.Exec.Vision;
 
 namespace AutoGameAssistant.Core.Spatial;
 
@@ -28,7 +29,11 @@ public sealed record SpatialOptions(
     int ArrowMaxPixels = 400,
     int ArrowMaxBox = 32,
     double? PreferredTargetX = null,
-    double? PreferredTargetY = null);
+    double? PreferredTargetY = null)
+{
+    public HsvBand ArrowBand { get; init; } = HsvBand.Cream;
+    public HsvBand TargetBand { get; init; } = HsvBand.Cyan;
+}
 
 // 纯像素计算，不含IO；坐标沿用整帧像素，ROI由SpatialOptions给出
 public static class MinimapSpatial
@@ -80,56 +85,13 @@ public static class MinimapSpatial
 
     private static (int ax, int ay, double heading)? FindArrow(RoiFrame frame, SpatialOptions o)
     {
-        int w = frame.Width, h = frame.Height;
-        int x0 = Math.Clamp(o.X0, 0, w - 1), x1 = Math.Clamp(o.X1, x0 + 1, w);
-        int y0 = Math.Clamp(o.Y0, 0, h - 1), y1 = Math.Clamp(o.Y1, y0 + 1, h);
-        int rw = x1 - x0;
-
-        var visited = new bool[rw * (y1 - y0)];
-        var stack = new Stack<int>();
+        var found = VisionNative.Components(frame.Bgra, frame.Width, frame.Height, frame.Stride,
+            o.X0, o.Y0, o.X1 - o.X0, o.Y1 - o.Y0, o.ArrowBand, 8, 32);
         var comps = new List<(int count, double cx, double cy)>();
-
-        for (int y = y0; y < y1; y++)
+        foreach (NativeComponent c in found)
         {
-            for (int x = x0; x < x1; x++)
-            {
-                int idx = (y - y0) * rw + (x - x0);
-                if (visited[idx] || !IsCream(frame, x, y)) { continue; }
-
-                int count = 0;
-                long sx = 0, sy = 0;
-                int minX = x, maxX = x, minY = y, maxY = y;
-                visited[idx] = true;
-                stack.Push(idx);
-
-                while (stack.Count > 0)
-                {
-                    int cur = stack.Pop();
-                    int py = cur / rw + y0;
-                    int px = cur % rw + x0;
-                    count++;
-                    sx += px;
-                    sy += py;
-                    if (px < minX) { minX = px; }
-                    if (px > maxX) { maxX = px; }
-                    if (py < minY) { minY = py; }
-                    if (py > maxY) { maxY = py; }
-
-                    foreach ((int dx, int dy) in Neighbors)
-                    {
-                        int nx = px + dx, ny = py + dy;
-                        if (nx < x0 || nx >= x1 || ny < y0 || ny >= y1) { continue; }
-                        int nidx = (ny - y0) * rw + (nx - x0);
-                        if (visited[nidx] || !IsCream(frame, nx, ny)) { continue; }
-                        visited[nidx] = true;
-                        stack.Push(nidx);
-                    }
-                }
-
-                if (count < 8) { continue; }
-                if (maxX - minX + 1 > o.ArrowMaxBox || maxY - minY + 1 > o.ArrowMaxBox) { continue; }
-                comps.Add((count, (double)sx / count, (double)sy / count));
-            }
+            if (c.MaxX - c.MinX + 1 > o.ArrowMaxBox || c.MaxY - c.MinY + 1 > o.ArrowMaxBox) { continue; }
+            comps.Add((c.Area, c.Cx, c.Cy));
         }
 
         // 游戏图标的大三角头和小梯形尾是分离的两块，尾质心指向头质心即朝向
@@ -150,45 +112,13 @@ public static class MinimapSpatial
 
     private static bool TryCentroidCyan(RoiFrame frame, SpatialOptions o, out double cx, out double cy)
     {
-        int w = frame.Width, h = frame.Height;
-        int x0 = Math.Clamp(o.X0, 0, w - 1), x1 = Math.Clamp(o.X1, x0 + 1, w);
-        int y0 = Math.Clamp(o.Y0, 0, h - 1), y1 = Math.Clamp(o.Y1, y0 + 1, h);
-        int rw = x1 - x0;
-
-        var visited = new bool[rw * (y1 - y0)];
+        var found = VisionNative.Components(frame.Bgra, frame.Width, frame.Height, frame.Stride,
+            o.X0, o.Y0, o.X1 - o.X0, o.Y1 - o.Y0, o.TargetBand, 1, 128);
         var comps = new List<(int n, int minX, int minY, int maxX, int maxY, long sx, long sy)>();
-        for (int y = y0; y < y1; y++)
+        foreach (NativeComponent c in found)
         {
-            for (int x = x0; x < x1; x++)
-            {
-                int idx = (y - y0) * rw + (x - x0);
-                if (visited[idx] || !IsCyan(frame, x, y)) { continue; }
-                visited[idx] = true;
-                var stack = new Stack<int>();
-                stack.Push(idx);
-                int n = 0, minX = x, maxX = x, minY = y, maxY = y;
-                long sx = 0, sy = 0;
-                while (stack.Count > 0)
-                {
-                    int cur = stack.Pop();
-                    int px = cur % rw + x0, py = cur / rw + y0;
-                    n++; sx += px; sy += py;
-                    if (px < minX) { minX = px; }
-                    if (px > maxX) { maxX = px; }
-                    if (py < minY) { minY = py; }
-                    if (py > maxY) { maxY = py; }
-                    foreach ((int dx, int dy) in Neighbors)
-                    {
-                        int nx = px + dx, ny = py + dy;
-                        if (nx < x0 || nx >= x1 || ny < y0 || ny >= y1) { continue; }
-                        int ni = (ny - y0) * rw + (nx - x0);
-                        if (visited[ni] || !IsCyan(frame, nx, ny)) { continue; }
-                        visited[ni] = true;
-                        stack.Push(ni);
-                    }
-                }
-                comps.Add((n, minX, minY, maxX, maxY, sx, sy));
-            }
+            comps.Add((c.Area, c.MinX, c.MinY, c.MaxX, c.MaxY,
+                (long)Math.Round(c.Cx * c.Area), (long)Math.Round(c.Cy * c.Area)));
         }
 
         if (comps.Count == 0) { cx = cy = 0; return false; }
@@ -272,8 +202,6 @@ public static class MinimapSpatial
         return (bestDir, bestClear);
     }
 
-    private static readonly (int Dx, int Dy)[] Neighbors = [(1, 0), (-1, 0), (0, 1), (0, -1)];
-
     private static (byte R, byte G, byte B) Px(RoiFrame frame, int x, int y)
     {
         int offset = y * frame.Stride + x * 4;
@@ -285,18 +213,6 @@ public static class MinimapSpatial
     {
         (byte r, byte g, byte b) = Px(frame, x, y);
         return (r + g + b) / 3.0;
-    }
-
-    private static bool IsCream(RoiFrame frame, int x, int y)
-    {
-        (byte r, byte g, byte b) = Px(frame, x, y);
-        return r > 240 && g is > 205 and < 250 && b is > 95 and < 200;
-    }
-
-    private static bool IsCyan(RoiFrame frame, int x, int y)
-    {
-        (byte r, byte g, byte b) = Px(frame, x, y);
-        return b > 150 && g > 140 && r < 140 && b >= r + 50;
     }
 
     private static bool IsRoad(RoiFrame frame, int x, int y)
