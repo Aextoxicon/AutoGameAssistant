@@ -10,6 +10,41 @@ namespace AutoGameAssistant.Tests;
 public class PageActionTests
 {
     [Fact]
+    public void ParsePlan_ReadsSpatialBands()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "spatial": {
+            "roi": [10, 20, 300, 400],
+            "arrow_band": {"h_min": 10, "h_max": 40, "s_min": 50, "s_max": 170, "v_min": 200, "v_max": 255},
+            "target_band": {"h_min": 70, "h_max": 110, "s_min": 80, "s_max": 250, "v_min": 120, "v_max": 255}
+          },
+          "pages": { "home": { "anchors": ["Home"] } }
+        }
+        """;
+
+        PageActionPlan plan = AgaJson.ParsePageActionPlan(json)!;
+
+        Assert.Equal([10, 20, 300, 400], plan.Spatial!.Roi!);
+        Assert.Equal(10, plan.Spatial.ArrowBand!.HMin);
+        Assert.Equal(170, plan.Spatial.ArrowBand.SMax);
+        Assert.Equal(70, plan.Spatial.TargetBand!.HMin);
+        Assert.Equal(255, plan.Spatial.TargetBand.VMax);
+    }
+
+    [Fact]
+    public void Compile_NteNavigationPlan_Succeeds()
+    {
+        string path = TestPaths.Find("config", "nte.navigation.plan.json");
+        PageActionCompileResult result = PageActionCompiler.Compile(File.ReadAllText(path));
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.NotNull(result.Plan!.Spatial);
+        Assert.Equal(15, result.Plan.Spatial.ArrowBand!.HMin);
+    }
+
+    [Fact]
     public void Compile_AsphaltDailyRewardPlan_Succeeds()
     {
         string path = TestPaths.Find("config", "asphalt.daily-reward.plan.json");

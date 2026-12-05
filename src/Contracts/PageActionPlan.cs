@@ -11,7 +11,21 @@ public sealed class PageActionPlan
     public List<GlobalClickRule> GlobalClicks { get; set; } = [];
     public List<GlobalPixelRule> GlobalPixels { get; set; } = [];
     public List<GlobalKeyRule> GlobalKeys { get; set; } = [];
+    public PlanSpatialOptions? Spatial { get; set; }
 }
+
+public sealed class PlanSpatialOptions
+{
+    // 顺序x0,y0,x1,y1
+    public int[]? Roi { get; set; }
+    public PlanHsvBand? ArrowBand { get; set; }
+    public PlanHsvBand? TargetBand { get; set; }
+}
+
+public sealed record PlanHsvBand(
+    double HMin, double HMax,
+    double SMin, double SMax,
+    double VMin, double VMax);
 
 public sealed class GlobalKeyRule
 {

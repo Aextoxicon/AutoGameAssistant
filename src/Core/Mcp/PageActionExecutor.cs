@@ -3,6 +3,7 @@ using AutoGameAssistant.Core.Exec.Capture;
 using AutoGameAssistant.Core.Exec.Input;
 using AutoGameAssistant.Core.Exec.Ocr;
 using AutoGameAssistant.Core.Exec.Pixel;
+using AutoGameAssistant.Core.Exec.Vision;
 using AutoGameAssistant.Core.Runtime;
 using AutoGameAssistant.Core.Spatial;
 
@@ -152,6 +153,9 @@ public sealed class PageActionExecutor
         return true;
     }
 
+    private static HsvBand? ToBand(PlanHsvBand? band) =>
+        band is null ? null : new HsvBand(band.HMin, band.HMax, band.SMin, band.SMax, band.VMin, band.VMax);
+
     // 小地图闭环走位：每拍只抓帧算朝向与目标方位，转够就前进，接近或停滞即结束
     private static bool WalkTo(
         PageActionPlan plan,
@@ -161,9 +165,19 @@ public sealed class PageActionExecutor
         out string error)
     {
         error = "";
+        PlanSpatialOptions? spatial = plan.Spatial;
+        int[]? roi = spatial?.Roi is { Length: 4 } r ? r : null;
         var options = new SpatialOptions(
+            X0: roi?[0] ?? 30,
+            Y0: roi?[1] ?? 30,
+            X1: roi?[2] ?? 250,
+            Y1: roi?[3] ?? 250,
             GainDegPerPx: step.NavGain != 0 ? step.NavGain : 0.10,
-            TolDeg: step.NavTol > 0 ? step.NavTol : 12);
+            TolDeg: step.NavTol > 0 ? step.NavTol : 12)
+        {
+            ArrowBand = ToBand(spatial?.ArrowBand) ?? HsvBand.Cream,
+            TargetBand = ToBand(spatial?.TargetBand) ?? HsvBand.Cyan
+        };
         int maxTicks = Math.Clamp(step.NavTicks > 0 ? step.NavTicks : 120, 1, 3000);
         int holdMs = Math.Clamp(step.NavHoldMs > 0 ? step.NavHoldMs : 800, 50, 5000);
         double arrivePx = step.NavArrivePx > 0 ? step.NavArrivePx : 6;

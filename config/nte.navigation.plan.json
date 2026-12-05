@@ -6,6 +6,11 @@
   "global_keys": [
     { "anchors": ["按下进行追踪"], "key": "V", "cooldown_ms": 8000 }
   ],
+  "spatial": {
+    "roi": [30, 30, 250, 250],
+    "arrow_band": { "h_min": 15, "h_max": 35, "s_min": 60, "s_max": 160, "v_min": 220, "v_max": 255 },
+    "target_band": { "h_min": 80, "h_max": 105, "s_min": 90, "s_max": 255, "v_min": 140, "v_max": 255 }
+  },
   "start_steps": [
     { "action": "wait", "wait_ms": 500 }
   ]

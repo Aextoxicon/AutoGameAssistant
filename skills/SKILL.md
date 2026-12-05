@@ -175,12 +175,12 @@ aga_compile 烘焙 IR → 产出 path
 
 小地图识别用两个可配置的颜色阈值，换游戏只改配置、不改 core。刻度用 OCV 口径：H 0–179，S/V 0–255。
 
-| 信号 | 配置字段 | HSV 默认值 |
+| 信号 | plan 字段 | HSV 默认值 |
 |---|---|---|
-| 角色箭头（米黄） | `SpatialOptions.ArrowBand` | H 15–35 / S 60–160 / V 220–255 |
-| 目标点（青色） | `SpatialOptions.TargetBand` | H 80–105 / S 90–255 / V 140–255 |
+| 角色箭头（米黄） | `spatial.arrow_band` | H 15–35 / S 60–160 / V 220–255 |
+| 目标点（青色） | `spatial.target_band` | H 80–105 / S 90–255 / V 140–255 |
 
-换游戏时用 `aga_pick` 在新画面取色，把区间写进对应字段。目标点区间写窄会漏检，表现为 `bearing=null`。
+换游戏时用 `aga_pick` 取色，把区间写进上表字段。`spatial.roi` 是采样区像素坐标 `[x0,y0,x1,y1]`。目标点区间写窄会漏检，表现为 `bearing=null`。
 
 ## schema 知识
 
