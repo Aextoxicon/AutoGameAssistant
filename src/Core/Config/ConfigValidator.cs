@@ -286,9 +286,9 @@ public static class ConfigValidator
             }
         }
 
-        if (table.Ocr.Engine is not ("winocr" or "simd"))
+        if (table.Ocr.Engine != "simd")
         {
-            errors.Add($"coordinate_table.ocr.engine 不支持: {table.Ocr.Engine}");
+            errors.Add($"coordinate_table.ocr.engine 仅支持 simd: {table.Ocr.Engine}");
         }
 
         foreach (SentinelDef sentinel in table.Sentinels)

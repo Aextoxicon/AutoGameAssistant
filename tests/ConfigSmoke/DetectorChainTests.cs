@@ -20,7 +20,7 @@ public class DetectorChainTests
         Assert.Equal(4, probed.Count);
         Assert.All(probed, x => Assert.Equal(State.Warn, x.Tri));
         Assert.Equal(
-            ["wgc_capture", "win_media_ocr", "pixel_sentinel", "embedding_index"],
+            ["wgc_capture", "simd_paddleocr", "pixel_sentinel", "embedding_index"],
             probed.Select(x => x.SignalId));
     }
 
@@ -78,7 +78,7 @@ public class DetectorChainTests
         public long LastTick { get; private set; }
 
         string ICaptureBackend.Id => "wgc_capture";
-        string IOcrSource.Id => "win_media_ocr";
+        string IOcrSource.Id => "simd_paddleocr";
         string IPixelSentinel.Id => "pixel_sentinel";
         string IEmbeddingIndex.Id => "embedding_index";
 

@@ -63,8 +63,7 @@ internal sealed class WindowObservationService
             if (frame.Bgra.Length == 0) { return null; }
 
             FrameSignal signal = FrameSignals.Analyze(frame);
-            string engine = config?.CoordinateTable.Ocr.Engine ?? "simd";
-            string key = engine + "|" + (lang ?? "");
+            string key = "simd|" + (lang ?? "");
             long now = Environment.TickCount64;
             if (!forceRefresh && entry.Cache.TryGet(signal.Digest, key, now, CacheTtlMs, out List<OcrLine>? cached))
             {

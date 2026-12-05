@@ -14,12 +14,21 @@ public class OcrEngineTests
     }
 
     [Fact]
-    public void Factory_WinOcrConfigUsesWinOcr()
+    public void Factory_ConfiguredSimdUsesSimd()
+    {
+        GameConfig config = new();
+        config.CoordinateTable.Ocr.Engine = "simd";
+
+        Assert.IsType<SimdOcrSource>(OcrSourceFactory.Create(config));
+    }
+
+    [Fact]
+    public void Validator_RejectsWinOcrEngine()
     {
         GameConfig config = new();
         config.CoordinateTable.Ocr.Engine = "winocr";
 
-        Assert.IsType<RealOcrSource>(OcrSourceFactory.Create(config));
+        Assert.Contains(ConfigValidator.Validate(config), x => x.Contains("ocr.engine"));
     }
 
     [Fact]

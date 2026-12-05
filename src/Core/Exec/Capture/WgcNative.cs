@@ -95,19 +95,6 @@ internal static class WgcNative
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern ulong wgc_frame_count(IntPtr session);
 
-    // 对外部BGRA帧做OCR（离线诊断/合成帧用）
-    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
-    public static extern unsafe int wgc_ocr(
-        byte* bgra, int w, int h, int stride,
-        int rx, int ry, int rw, int rh,
-        byte* lang, byte* outJson, int outCap);
-
-    // 对会话内最新帧做OCR（热路径用）
-    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
-    public static extern unsafe int wgc_ocr_session(
-        IntPtr session, int rx, int ry, int rw, int rh,
-        byte* lang, byte* outJson, int outCap);
-
     // 按ROI+HSV区间扫描最新帧，命中数占比写result，无帧返回0，成功返回1
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern int wgc_probe(IntPtr session, in NativeProbeSpec spec, out NativeProbeResult result);

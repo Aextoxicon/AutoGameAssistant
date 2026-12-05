@@ -41,7 +41,7 @@ public static class ConfigCatalog
         new("pages[].anchors[].required", "bool", ConfigOrigin.ModelExtract, true, "true", "是否必须命中，每页至少一个"),
         new("coordinate_table.rois[]", "roi[]", ConfigOrigin.Human, true, "[]", "ROI 百分比 [x,y,w,h]，框架私有"),
         new("coordinate_table.sentinels[]", "sentinel[]", ConfigOrigin.Human, false, "[]", "HSV 哨兵阈值，图例离线标定产物"),
-        new("coordinate_table.ocr", "ocr", ConfigOrigin.Human, true, "zh-Hans/simd", "OCR 语言、roi_only 与引擎开关，默认 simd，winocr 为兼容模式"),
+        new("coordinate_table.ocr", "ocr", ConfigOrigin.Human, true, "zh-Hans/simd", "OCR 语言与 roi_only，引擎固定 simd"),
         new("coordinate_table.key_map", "map<string,string>", ConfigOrigin.Human, true, "{}", "verb 到键位的映射，人写死"),
         new("coordinate_table.move_vec", "move_vec", ConfigOrigin.Human, true, "8way/16ms", "8 向量化与 PWM 点按时长"),
         new("coordinate_table.embedding_refs", "string[]", ConfigOrigin.ModelExtract, false, "[]", "图标与纹理的离线近邻索引引用"),

@@ -35,7 +35,7 @@ AGA 只暴露确定性工具，坐标永不跨 MCP：你只传窗口标题和锚
 ## 二、工具用法与边界
 
 ### `aga_observe`
-- 参数：`window`（窗口标题子串，必填）、`lang`（可选）、`snapshot`（可选，把整帧原图存成 BMP 的路径）、`settle_ms`（可选，抓帧前等待毫秒，0~10000）、`force_refresh`（可选，忽略 OCR 缓存强制重识别）、`config`（可选，含 `pages` 签名的配置文件路径）。OCR 默认使用纯 C# SimdPaddleOCR，显式配置 `coordinate_table.ocr.engine=winocr` 才切回系统 OCR。
+- 参数：`window`（窗口标题子串，必填）、`lang`（可选）、`snapshot`（可选，把整帧原图存成 BMP 的路径）、`settle_ms`（可选，抓帧前等待毫秒，0~10000）、`force_refresh`（可选，忽略 OCR 缓存强制重识别）、`config`（可选，含 `pages` 签名的配置文件路径）。OCR 统一使用纯 C# SimdPaddleOCR，无 winocr 兼容模式。
 - 返回：`width`/`height`、`lines`（每条含 `text` 和 `pct` 四元组）；给了 `snapshot` 会返回 `snapshot` 路径（写盘失败返回 `snapshot_error`，不影响 OCR）。传了 `config` 时额外返回 `page.status`（`unique`/`ambiguous`/`unknown`）、唯一命中时的 `page.current_page` 与 `page.candidates`。
 - **页面识别**：`unique` 才可按 `current_page` 决策；`ambiguous` 不要猜，改用截图确认；`unknown` 可能是过场帧、OCR 缺失或页面未配置，等 `settle_ms` 后重试。当前页面锚点是单行 OCR 文本，标题被拆成多行时不要直接写整句。
 - 返回 `signal`（帧特征）：`digest`（帧字节 hash，同帧稳定、画面变则变）、`distinct_colors`（采样到的不同颜色数）、`diversity`（0~1，颜色多样性）、`kind`（`text`/`plain`/`textured`）。

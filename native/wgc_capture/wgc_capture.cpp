@@ -1,7 +1,6 @@
 // DispatcherQueueController::CreateOnDedicatedThread自带泵线程
 // 像素格式B8G8R8A8UIntNormalized
 //订阅FrameArrived在专用线程把帧拷入共享缓冲，主线程wgc_read_bgra取最新一帧
-// wgc_ocr走Windows.Media.Ocr，与捕获解耦，任意线程可同步调用
 
 #include <windows.h>
 #include <d3d11.h>
@@ -12,10 +11,6 @@
 #include <winrt/Windows.Graphics.Capture.h>
 #include <winrt/Windows.Graphics.DirectX.h>
 #include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
-#include <winrt/Windows.Graphics.Imaging.h>
-#include <winrt/Windows.Storage.Streams.h>
-#include <winrt/Windows.Media.Ocr.h>
-#include <winrt/Windows.Globalization.h>
 #include <windows.graphics.capture.interop.h>
 #include <windows.graphics.directx.direct3d11.interop.h>
 #include <winrt/Windows.System.h>
@@ -24,13 +19,9 @@
 #include <cstring>
 #include <cstdint>
 #include <cstddef>
-#include <algorithm>
-#include <unordered_map>
-#include <cctype>
 #include <mutex>
 #include <vector>
 #include <string>
-#include <string_view>
 #include <atomic>
 
 // 由C#侧按trace落盘状态设置，默认静默
@@ -64,87 +55,6 @@ static void ensure_apartment()
     });
 }
 
-// OcrEngine按语言常驻
-static winrt::Windows::Media::Ocr::OcrEngine get_ocr_engine(const char* lang)
-{
-    static std::mutex cacheMtx;
-    static std::unordered_map<std::string, winrt::Windows::Media::Ocr::OcrEngine> cache;
-    std::string key = (lang && *lang) ? lang : "";
-    std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) {
-        return static_cast<char>(std::tolower(c));
-    });
-
-    {
-        std::lock_guard<std::mutex> lock(cacheMtx);
-        auto it = cache.find(key);
-        if (it != cache.end()) { return it->second; }
-    }
-
-    ensure_apartment();
-    winrt::Windows::Media::Ocr::OcrEngine engine{ nullptr };
-    try
-    {
-        if (!key.empty())
-        {
-            engine = winrt::Windows::Media::Ocr::OcrEngine::TryCreateFromLanguage(
-                winrt::Windows::Globalization::Language(winrt::to_hstring(lang)));
-        }
-        else
-        {
-            engine = winrt::Windows::Media::Ocr::OcrEngine::TryCreateFromUserProfileLanguages();
-        }
-    }
-    catch (winrt::hresult_error const& e)
-    {
-        dbg("[wgc] ocr engine create failed hr=0x%08x", (unsigned)e.code());
-    }
-    catch (...) { dbg("[wgc] ocr engine create failed unknown"); }
-    if (!engine) { dbg("[wgc] ocr engine null lang=%s", key.empty() ? "default" : lang); return engine; }
-
-    std::lock_guard<std::mutex> lock(cacheMtx);
-    auto inserted = cache.emplace(key, engine);
-    dbg("[wgc] ocr engine cached lang=%ls", inserted.first->second.RecognizerLanguage().LanguageTag().c_str());
-    return inserted.first->second;
-}
-
-static void append_json_escaped(std::string& dst, std::string_view text)
-{
-    for (unsigned char c : text)
-    {
-        switch (c)
-        {
-        case '"': dst += "\\\""; break;
-        case '\\': dst += "\\\\"; break;
-        case '\n': dst += "\\n"; break;
-        case '\r': dst += "\\r"; break;
-        case '\t': dst += "\\t"; break;
-        default:
-            if (c < 0x20)
-            {
-                char buf[8];
-                std::snprintf(buf, sizeof(buf), "\\u%04x", c);
-                dst += buf;
-            }
-            else
-            {
-                dst += static_cast<char>(c);
-            }
-        }
-    }
-}
-
-static std::string wide_to_utf8(std::wstring_view text)
-{
-    int n = WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
-                                nullptr, 0, nullptr, nullptr);
-    std::string out(static_cast<size_t>(n), '\0');
-    if (n > 0)
-    {
-        WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
-                            out.data(), n, nullptr, nullptr);
-    }
-    return out;
-}
 
 struct WgcSession
 {
@@ -164,7 +74,7 @@ struct WgcSession
     int32_t stagingW = 0;
     int32_t stagingH = 0;
     // 专线写scratch（锁外），锁内swap到latest
-    // 保留RowPitch的padding，probe/ocr都按stride跳行
+    // 保留RowPitch的padding，probe按stride跳行
     std::vector<uint8_t> latestBgra;
     std::vector<uint8_t> scratchBgra;
     int32_t latestW = 0;
@@ -332,7 +242,7 @@ static void destroy_session(WgcSession* s)
 }
 
 // 把一帧拷入s->latestBgra共享缓冲（D3D拷贝全在专线完成）
-// staging纹理常驻复用，整帧按RowPitch整块拷到scratch，锁内只swap，padding留给probe/ocr按stride跳
+// staging纹理常驻复用，整帧按RowPitch整块拷到scratch，锁内只swap，padding留给probe按stride跳
 static void store_frame(WgcSession* s, Direct3D11CaptureFrame const& latest)
 {
     auto size = latest.ContentSize();
@@ -376,7 +286,7 @@ static void store_frame(WgcSession* s, Direct3D11CaptureFrame const& latest)
     D3D11_MAPPED_SUBRESOURCE mapped{};
     winrt::check_hresult(s->ctx->Map(s->stagingTex.get(), 0, D3D11_MAP_READ, 0, &mapped));
 
-    // 整块拷含padding的行，不去padding，stride记RowPitch，probe/ocr按它跳行
+    // 整块拷含padding的行，不去padding，stride记RowPitch，probe按它跳行
     size_t bytes = static_cast<size_t>(mapped.RowPitch) * h;
     if (s->scratchBgra.size() != bytes) { s->scratchBgra.resize(bytes); }
     std::memcpy(s->scratchBgra.data(), mapped.pData, bytes);
@@ -393,97 +303,6 @@ static void store_frame(WgcSession* s, Direct3D11CaptureFrame const& latest)
         s->hasFrame = true;
         s->delivered.fetch_add(1, std::memory_order_relaxed);
     }
-}
-
-// 把带stride的帧里的ROI裁成紧凑缓冲
-static void crop_roi(
-    const uint8_t* bgra, int stride, int rx, int ry, int rw, int rh,
-    std::vector<uint8_t>& dst)
-{
-    dst.resize(static_cast<size_t>(rw) * rh * 4);
-    for (int y = 0; y < rh; y++)
-    {
-        std::memcpy(dst.data() + static_cast<size_t>(y) * rw * 4,
-                    bgra + static_cast<size_t>(ry + y) * stride + static_cast<size_t>(rx) * 4,
-                    static_cast<size_t>(rw) * 4);
-    }
-}
-
-// 吃紧凑ROI，rx/ry只用于把包围盒还原到全帧坐标
-// 从wgc_ocr拆出来，让buffer版与session版共用一个实现
-static int ocr_compact(
-    const uint8_t* roi, int rw, int rh, int rx, int ry,
-    const char* lang, char* out, int out_cap)
-{
-    ensure_apartment();
-    try
-    {
-        using namespace winrt::Windows::Graphics::Imaging;
-        using namespace winrt::Windows::Storage::Streams;
-        using namespace winrt::Windows::Media::Ocr;
-
-        static thread_local DataWriter writer;
-        writer.WriteBytes(winrt::array_view<uint8_t const>(roi, roi + static_cast<size_t>(rw) * rh * 4));
-        auto buffer = writer.DetachBuffer();
-        auto bitmap = SoftwareBitmap::CreateCopyFromBuffer(
-            buffer, BitmapPixelFormat::Bgra8, rw, rh, BitmapAlphaMode::Ignore);
-
-        auto engine = get_ocr_engine(lang);
-        if (!engine) { return 0; }
-
-        auto result = engine.RecognizeAsync(bitmap).get();
-        std::string json = "{\"lines\":[";
-        bool first = true;
-        for (auto const& line : result.Lines())
-        {
-            float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
-            bool hasBox = false;
-            for (auto const& word : line.Words())
-            {
-                auto r = word.BoundingRect();
-                float ax = r.X + rx, ay = r.Y + ry;
-                float bx = ax + r.Width, by = ay + r.Height;
-                if (!hasBox) { x0 = ax; y0 = ay; x1 = bx; y1 = by; hasBox = true; }
-                else
-                {
-                    if (ax < x0) x0 = ax;
-                    if (ay < y0) y0 = ay;
-                    if (bx > x1) x1 = bx;
-                    if (by > y1) y1 = by;
-                }
-            }
-
-            winrt::hstring text = line.Text();
-            std::string utf8 = wide_to_utf8(std::wstring_view(text.c_str(), text.size()));
-            if (!first) { json += ','; }
-            first = false;
-            json += "{\"text\":\"";
-            append_json_escaped(json, utf8);
-            char box[160];
-            std::snprintf(box, sizeof(box), "\",\"x\":%.1f,\"y\":%.1f,\"w\":%.1f,\"h\":%.1f}",
-                          x0, y0, x1 - x0, y1 - y0);
-            json += box;
-        }
-        json += "]}";
-
-        int needed = static_cast<int>(json.size()) + 1;
-        if (needed > out_cap) { return -needed; }
-        std::memcpy(out, json.c_str(), static_cast<size_t>(needed));
-        return static_cast<int>(json.size());
-    }
-    catch (winrt::hresult_error const& e)
-    {
-        dbg("[wgc] ocr failed hr=0x%08x %ls", (unsigned)e.code(), e.message().c_str());
-        return 0;
-    }
-    catch (...) { dbg("[wgc] ocr failed unknown"); return 0; }
-}
-
-//rw/rh<=0表示整帧，越界返回false
-static bool normalize_roi(int w, int h, int& rx, int& ry, int& rw, int& rh)
-{
-    if (rw <= 0 || rh <= 0) { rx = 0; ry = 0; rw = w; rh = h; }
-    return rx >= 0 && ry >= 0 && rx + rw <= w && ry + rh <= h;
 }
 
 extern "C"
@@ -649,40 +468,6 @@ extern "C"
         if (!s->hasFrame || s->latestBgra.empty()) { return 0; }
         probe_frame(s->latestBgra.data(), s->latestW, s->latestH, s->latestStride, *spec, *out);
         return 1;
-    }
-
-    // 对外部BGRA帧做OCR（离线诊断/合成帧用），lang为空用系统语言，ROI传0表示整帧
-    // 成功返回写入字节数，缓冲不足返回-所需字节数，失败返回0
-    __declspec(dllexport) int wgc_ocr(
-        const unsigned char* bgra, int w, int h, int stride,
-        int rx, int ry, int rw, int rh,
-        const char* lang, char* out, int out_cap)
-    {
-        if (!bgra || w <= 0 || h <= 0 || stride < w * 4 || !out || out_cap <= 0) { return 0; }
-        if (!normalize_roi(w, h, rx, ry, rw, rh)) { return 0; }
-
-        static thread_local std::vector<uint8_t> roi;
-        crop_roi(bgra, stride, rx, ry, rw, rh, roi);
-        return ocr_compact(roi.data(), rw, rh, rx, ry, lang, out, out_cap);
-    }
-
-    // 对会话内最新帧做OCR（热路径用）
-    // 锁内裁ROI到紧凑缓冲，锁外跑OCR
-    __declspec(dllexport) int wgc_ocr_session(
-        void* session, int rx, int ry, int rw, int rh,
-        const char* lang, char* out, int out_cap)
-    {
-        auto s = static_cast<WgcSession*>(session);
-        if (!s || !out || out_cap <= 0) { return 0; }
-
-        static thread_local std::vector<uint8_t> roi;
-        {
-            std::lock_guard<std::mutex> lock(s->frameMtx);
-            if (!s->hasFrame || s->latestBgra.empty()) { return 0; }
-            if (!normalize_roi(s->latestW, s->latestH, rx, ry, rw, rh)) { return 0; }
-            crop_roi(s->latestBgra.data(), s->latestStride, rx, ry, rw, rh, roi);
-        }
-        return ocr_compact(roi.data(), rw, rh, rx, ry, lang, out, out_cap);
     }
 
     // 释放捕获会话并停止捕获

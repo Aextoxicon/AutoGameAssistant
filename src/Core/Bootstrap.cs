@@ -1517,10 +1517,7 @@ public static class Bootstrap
             return (null, null, IntPtr.Zero, "wgc_capture 不可用：wgc_capture.dll 未编译/未放置，或窗口无法捕获");
         }
 
-        bool simd = config.CoordinateTable.Ocr.Engine == "simd";
-        // WinOCR走native帧仓，Simd需要C#读取BGRA后本地推理
-        if (!WgcNative.HasExport("wgc_frame_meta") || !WgcNative.HasExport("wgc_probe")
-            || (!simd && !WgcNative.HasExport("wgc_ocr_session")))
+        if (!WgcNative.HasExport("wgc_frame_meta") || !WgcNative.HasExport("wgc_probe"))
         {
             capture.Dispose();
             return (null, null, IntPtr.Zero, "wgc_capture.dll 缺少所需下沉导出，请重编native");
@@ -1545,10 +1542,8 @@ public static class Bootstrap
         }
 
         SessionPixelSentinel sessionPixel = new(capture.Session);
-        IFrameSource source = simd
-            ? new ElementFrameSource(config, capture, OcrSourceFactory.Create(config), sessionPixel, width, height, lang)
-            : new NativeSessionFrameSource(
-                config, capture, new SessionOcrSource(capture.Session), sessionPixel, width, height, lang);
+        IFrameSource source = new ElementFrameSource(
+            config, capture, OcrSourceFactory.Create(config), sessionPixel, width, height, lang);
         return (source, capture, hwnd, null);
     }
 

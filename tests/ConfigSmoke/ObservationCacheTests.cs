@@ -29,7 +29,7 @@ public class ObservationCacheTests
         var cache = new ObservationCache<string>();
         cache.Set("abc", "simd|zh", 1000, "cached");
 
-        Assert.False(cache.TryGet("abc", "winocr|zh", 1200, 750, out _));
+        Assert.False(cache.TryGet("abc", "simd|en", 1200, 750, out _));
     }
 
     [Fact]

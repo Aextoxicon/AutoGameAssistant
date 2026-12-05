@@ -16,8 +16,8 @@ public static class DependencyCatalog
     [
         new("wgc_capture", "core", "runtime", "native_dll", "real", false, "dev_sdk",
             "C++/WinRT 薄 DLL(C ABI: wgc_create/wgc_read_bgra/wgc_release) 已编译并接入 WgcCaptureBackend + WindowFinder，--capture/--read/--observe 已在真实窗口实测"),
-        new("win_media_ocr", "core", "runtime", "os_api", "real", false, "os_builtin",
-            "Windows.Media.Ocr zh-Hans，经薄 DLL 绕 COM，需系统中文 OCR 语言包，--read 与 --observe 已实测"),
+        new("simd_paddleocr", "core", "runtime", "pure_code", "real", false, "model_weights",
+            "纯 C# SimdPaddleOCR zh-Hans，本地推理不依赖系统 OCR 语言包，--read 与 --observe 已实测"),
         new("pixel_sentinel", "core", "runtime", "pure_code", "real", false, "none",
             "ROI 像素哨兵，颜色占比阈值，零模型权重，HsvPixelSentinel 与 native wgc_probe 均已接入运行期"),
         new("embedding_index", "core", "runtime", "offline_index", "stub", false, "model_weights",
