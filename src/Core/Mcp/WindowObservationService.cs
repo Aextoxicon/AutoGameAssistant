@@ -70,7 +70,7 @@ internal sealed class WindowObservationService
                 return BuildOutcome(frame, cached!, snapshotPath, signal, config);
             }
 
-            IOcrSource ocr = OcrSourceFactory.Create(config);
+            IOcrSource ocr = new SimdOcrSource();
             if (!ocr.Available) { return null; }
             List<OcrLine> lines = [.. ocr.Read(frame, new OcrReadSpec(lang, 0, 0, 0, 0))];
             entry.Cache.Set(signal.Digest, key, now, lines);

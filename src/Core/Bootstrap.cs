@@ -374,33 +374,8 @@ public static class Bootstrap
         double turnSource = action == "turn_to_open" ? reading.OpenDirDeg : reading.Err ?? 0;
         int dx = action == "walk" ? 0 : MinimapSpatial.TurnDx(turnSource, gain);
 
-        using var stream = new MemoryStream();
-        using (var w = new Utf8JsonWriter(stream, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
-        {
-            w.WriteStartObject();
-            w.WriteBoolean("ok", true);
-            w.WriteString("action", action);
-            w.WriteNumber("dx", dx);
-            w.WriteNumber("heading", Math.Round(reading.Heading, 1));
-            WriteOpt(w, "bearing", reading.Bearing);
-            WriteOpt(w, "err", reading.Err);
-            w.WriteNumber("along_px", Math.Round(reading.AlongPx, 1));
-            WriteOpt(w, "lateral_px", reading.LateralPx);
-            w.WriteNumber("clearance_px", reading.ClearancePx);
-            w.WriteString("blocked_by", reading.BlockedBy);
-            w.WriteNumber("open_dir_deg", reading.OpenDirDeg);
-            w.WriteNumber("open_clearance_px", reading.OpenClearancePx);
-            w.WriteEndObject();
-        }
-
-        Console.WriteLine(Encoding.UTF8.GetString(stream.ToArray()));
+        Console.WriteLine(MinimapSpatial.ToJson(reading, action, dx));
         return 0;
-    }
-
-    private static void WriteOpt(Utf8JsonWriter writer, string name, double? value)
-    {
-        if (value is { } v) { writer.WriteNumber(name, Math.Round(v, 1)); }
-        else { writer.WriteNull(name); }
     }
 
     // 从截图采样一块区域的颜色，直接给出可粘贴的哨兵配置
@@ -1221,7 +1196,7 @@ public static class Bootstrap
         if (hwnd == IntPtr.Zero) { return (0, 0, []); }
 
         using var capture = new WgcCaptureBackend(hwnd);
-        var ocr = OcrSourceFactory.Create();
+        var ocr = new SimdOcrSource();
         if (!capture.Available || !ocr.Available) { return (0, 0, []); }
 
         RoiFrame frame = default;
@@ -1314,7 +1289,7 @@ public static class Bootstrap
             return 68;
         }
 
-        var ocr = OcrSourceFactory.Create();
+        var ocr = new SimdOcrSource();
         if (!ocr.Available)
         {
             Console.Error.WriteLine("OCR 引擎不可用");
@@ -1400,7 +1375,7 @@ public static class Bootstrap
             return 68;
         }
 
-        var ocr = OcrSourceFactory.Create(load.Config);
+        var ocr = new SimdOcrSource();
         if (!ocr.Available)
         {
             Console.Error.WriteLine("OCR 引擎不可用");
@@ -1543,7 +1518,7 @@ public static class Bootstrap
 
         SessionPixelSentinel sessionPixel = new(capture.Session);
         IFrameSource source = new ElementFrameSource(
-            config, capture, OcrSourceFactory.Create(config), sessionPixel, width, height, lang);
+            config, capture, new SimdOcrSource(), sessionPixel, width, height, lang);
         return (source, capture, hwnd, null);
     }
 

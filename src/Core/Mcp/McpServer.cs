@@ -498,32 +498,7 @@ public static class McpServer
         double turnSource = action == "turn_to_open" ? reading.OpenDirDeg : reading.Err ?? 0;
         int dx = action == "walk" ? 0 : MinimapSpatial.TurnDx(turnSource, options.GainDegPerPx);
 
-        using var stream = new MemoryStream();
-        using (var writer = NewWriter(stream))
-        {
-            writer.WriteStartObject();
-            writer.WriteBoolean("ok", true);
-            writer.WriteString("action", action);
-            writer.WriteNumber("dx", dx);
-            writer.WriteNumber("heading", Math.Round(reading.Heading, 1));
-            WriteNullableNumber(writer, "bearing", reading.Bearing);
-            WriteNullableNumber(writer, "err", reading.Err);
-            writer.WriteNumber("along_px", Math.Round(reading.AlongPx, 1));
-            WriteNullableNumber(writer, "lateral_px", reading.LateralPx);
-            writer.WriteNumber("clearance_px", reading.ClearancePx);
-            writer.WriteString("blocked_by", reading.BlockedBy);
-            writer.WriteNumber("open_dir_deg", reading.OpenDirDeg);
-            writer.WriteNumber("open_clearance_px", reading.OpenClearancePx);
-            writer.WriteEndObject();
-        }
-
-        return (Encoding.UTF8.GetString(stream.ToArray()), false);
-    }
-
-    private static void WriteNullableNumber(Utf8JsonWriter writer, string name, double? value)
-    {
-        if (value is { } v) { writer.WriteNumber(name, Math.Round(v, 1)); }
-        else { writer.WriteNull(name); }
+        return (MinimapSpatial.ToJson(reading, action, dx), false);
     }
 
     private static string PickJson(PickOutcome pick)

@@ -1,3 +1,5 @@
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using AutoGameAssistant.Core.Exec.Capture;
 using AutoGameAssistant.Core.Exec.Vision;
 
@@ -226,6 +228,38 @@ public static class MinimapSpatial
     {
         (byte r, byte g, byte b) = Px(frame, x, y);
         return g > r + 12 && g > b + 12 && g > 45;
+    }
+
+    // CLI的--spatial与MCP的aga_spatial共用同一份结果序列化
+    public static string ToJson(SpatialReading reading, string action, int dx)
+    {
+        using var stream = new MemoryStream();
+        using (var w = new Utf8JsonWriter(
+            stream, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
+        {
+            w.WriteStartObject();
+            w.WriteBoolean("ok", true);
+            w.WriteString("action", action);
+            w.WriteNumber("dx", dx);
+            w.WriteNumber("heading", Math.Round(reading.Heading, 1));
+            WriteOpt(w, "bearing", reading.Bearing);
+            WriteOpt(w, "err", reading.Err);
+            w.WriteNumber("along_px", Math.Round(reading.AlongPx, 1));
+            WriteOpt(w, "lateral_px", reading.LateralPx);
+            w.WriteNumber("clearance_px", reading.ClearancePx);
+            w.WriteString("blocked_by", reading.BlockedBy);
+            w.WriteNumber("open_dir_deg", reading.OpenDirDeg);
+            w.WriteNumber("open_clearance_px", reading.OpenClearancePx);
+            w.WriteEndObject();
+        }
+
+        return System.Text.Encoding.UTF8.GetString(stream.ToArray());
+    }
+
+    private static void WriteOpt(Utf8JsonWriter writer, string name, double? value)
+    {
+        if (value is { } v) { writer.WriteNumber(name, Math.Round(v, 1)); }
+        else { writer.WriteNull(name); }
     }
 
     private static double DegOf(double dx, double dy) => (Math.Atan2(dx, -dy) * 180 / Math.PI + 360) % 360;

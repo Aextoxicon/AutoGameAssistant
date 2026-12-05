@@ -8,21 +8,6 @@ namespace AutoGameAssistant.Tests;
 public class OcrEngineTests
 {
     [Fact]
-    public void Factory_DefaultUsesSimd()
-    {
-        Assert.IsType<SimdOcrSource>(OcrSourceFactory.Create());
-    }
-
-    [Fact]
-    public void Factory_ConfiguredSimdUsesSimd()
-    {
-        GameConfig config = new();
-        config.CoordinateTable.Ocr.Engine = "simd";
-
-        Assert.IsType<SimdOcrSource>(OcrSourceFactory.Create(config));
-    }
-
-    [Fact]
     public void Validator_RejectsWinOcrEngine()
     {
         GameConfig config = new();
