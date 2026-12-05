@@ -1,7 +1,7 @@
 ---
 name: aga-harness
 description: |
-  通过 AGA MCP 六工具（observe/click/press/compile/pick/run_plan）在编译期探索游戏界面，把自然语言需求烘焙成可执行 IR 或结构化扫描计划。当用户说“给这个游戏写自动化”“编译一段游戏操作”“探索这个游戏怎么点”“自动玩这个游戏”时使用。只管编译期，不管稳态运行期，也不管单步点击。
+  通过 AGA MCP 工具（observe/click/drag/press/compile/pick/spatial/job_start/run_plan）在编译期探索游戏界面，把自然语言需求烘焙成可执行 IR 或结构化扫描计划。当用户说“给这个游戏写自动化”“编译一段游戏操作”“探索这个游戏怎么点”“自动玩这个游戏”时使用。只管编译期，不管稳态运行期，也不管单步点击。
 ---
 
 # AutoGameAssistant · harness 操作手册
@@ -32,7 +32,7 @@ AGA 只暴露确定性工具，坐标永不跨 MCP：你只传窗口标题和锚
 
 三问答不齐就带着默认值继续，但要在最终产出里标明哪些是假设。
 
-## 二、六工具用法与边界
+## 二、工具用法与边界
 
 ### `aga_observe`
 - 参数：`window`（窗口标题子串，必填）、`lang`（可选）、`snapshot`（可选，把整帧原图存成 BMP 的路径）、`settle_ms`（可选，抓帧前等待毫秒，0~10000）、`force_refresh`（可选，忽略 OCR 缓存强制重识别）、`config`（可选，含 `pages` 签名的配置文件路径）。OCR 默认使用纯 C# SimdPaddleOCR，显式配置 `coordinate_table.ocr.engine=winocr` 才切回系统 OCR。
@@ -55,6 +55,10 @@ AGA 只暴露确定性工具，坐标永不跨 MCP：你只传窗口标题和锚
 - 用途：**颜色类锚点**（血条、氮气条、选中项高亮）靠它落地，你只需在截图上指一个点，不用碰 HSV 数值。
 - 返回里 `wide: true` 表示这块是渐变或混色，不太适合当哨兵；换更纯的色块或缩小 `radius` 再采。
 
+### `aga_drag`
+- 参数：`window`、`from`/`to`（客户区 pct `x,y`，如 `0.8,0.5` → `0.3,0.5`）、`ms`（拖动总时长，默认 300）、`settle_ms`（可选）。
+- 用途：分页滑动等手势。坐标用 pct，别用像素。
+
 ### `aga_press`
 - 参数：`window`、`verb`（必填）、`times`（可选，连按/滚轮格数，默认 1）、`config`（可选，配置文件路径）、`settle_ms`（可选，按键前等待）、`wait_ms`（可选，按键后取变化回执的等待窗，默认 400，传 0 关闭）。
 - 行为：给了 `config` 就按里面的 `key_map` 把 verb 映射成键；不给就把 verb 当键名直发（单字符键或 `Esc` 这类）。返回 `changed:true/false` 表示等待窗内画面是否变化，取不到帧时为 `null`，这只是弱证据，不代表按键已生效。
@@ -69,12 +73,20 @@ AGA 只暴露确定性工具，坐标永不跨 MCP：你只传窗口标题和锚
 - 返回：`ok`、`path`、元素/ROI/环数量；`unresolved` 是没命中锚点的警告清单，**只警告不阻塞**。
 - **当前编译能力**：`steps` 每一步可写 `name`/`anchor`/`verb`/`loop`。`verb` 填配置里已声明的动作 id，缺省 `confirm`。`loop` 相同的**连续**步骤归为一环；末环末锚点是终点证据，中间环末锚点触发跳下一环。不写 `loop` 时全部合成单环（兼容旧行为）。`anchor` 留空表示该步是纯动作（方向键扫描、滚轮回退这类无屏幕文字的操作），编成 `else` 分支**持续执行**该 `verb`，与同段有锚点的步骤配合：没看到锚点就一直发动作键，看到就走锚点步。一段里多个空锚点步只取第一个 `verb`。
 
+### `aga_spatial`
+- 参数：`window`（必填）、`gain`（度/鼠标像素，默认 0.1）、`tol`（直走角度容差，默认 12）、`settle_ms`（可选）。
+- 返回：箭头朝向、青色目标方位、沿朝向的可走距离，以及该车走/转（给 dx 像素）/转向开阔。只用于判断走位，不替用户做实时瞄准或走位。
+
+### `aga_job_start`
+- 参数：`plan`（已存在的 plan JSON 路径）。
+- 行为：返回 `job_id`、`status_path` 和 `launch_command`；必须用 DSH 后台工具（`run_in_background=true`）执行 `launch_command` 后结束回合，成功静默，`needs_help` 时由后台任务退出通知。
+
 ### `aga_run_plan`
 - CLI 等价命令：`aga run-plan <plan.json>`，输出同一份 JSON 结果。
 - 游戏窗口若是高完整性级别，普通 `aga_click` 会被 UIPI 拦截。此时**必须走 DSH 插件工具 `aga_run_elevated(plan=...)`**（提权跑 plan，底层用 `bin/aga-runner.exe`），不要用 MCP 的 `run_plan`。观察类工具仍可非提权使用，两者互不干扰。
 - 通用页面动作协议：plan 含 `pages`、`start_steps`、`loop`；动作支持 `click`/`click_any`/`click_at`/`click_if`/`press`/`back`/`next`/`wait`/`stop_if`/`skip_iteration_if`，页面用锚点识别，循环按 `identity_pct` 区分列表项。Asphalt 专用配置放 `config/`，不再放 build 临时目录。
 - `pages`：页面 id → 锚点列表与可选 `identity_pct`；`start_steps` 是进入循环前的动作；`loop` 指定列表页、最大迭代与每项动作。`advance_steps` 非空时替代固定 `next_key`，用于点击箭头等自定义切项动作。
-- 动作步骤：`click` 单锚点，`click_any` 多锚点，`click_at` 按 `at_pct` 坐标点击，`click_if` 锚点命中才点 `at_pct`（单次判定），`press`/`next` 按键，`back` 返回，`wait` 等待，`stop_if` 命中时正常终止 plan/loop，`skip_iteration_if` 命中时返回 `return_page` 并跳过本轮；`optional=true` 表示锚点不存在时跳过，`expect` 表示动作后必须确认的目标页。
+- 动作步骤：`click` 单锚点，`click_any` 多锚点，`click_at` 按 `at_pct` 坐标点击，`click_if` 锚点命中才点 `at_pct`（单次判定），`press`/`next` 按键，`back` 返回，`wait` 等待，`close` 关窗口（可选 `at_pct` 指定关闭按钮），`mouse_move` 按 `dx`/`dy` 像素移动鼠标（至少一个非零，范围 ±4000），`walk_to` 小地图闭环走位（`nav_gain`/`nav_tol`/`nav_hold_ms` 等可调；用户未明确要求时不要启用，实时走位交还用户），`stop_if` 命中时正常终止 plan/loop，`skip_iteration_if` 命中时返回 `return_page` 并跳过本轮；`optional=true` 表示锚点不存在时跳过，`expect` 表示动作后必须确认的目标页。
 - 等待与循环：
   - `wait` 有两种驱动方式，都带 `timeout_ms`（超时失败）：`expect`/`expect_any` 按**页面 id** 等（取锚点命中数最高的页，平局时先定义的页胜出）；`anchor`/`anchors` 按**裸锚点文本**轮询，每 300ms 抓帧 OCR，绕开页面打分——`until_gone:true` 时等锚点全部消失，否则任一命中即停。等加载、等战斗结束优先用后者，别用固定 `wait_ms` 猜时间。
   - `click_at`/`press`/`next` 配 `interval_ms` + `expect`/`expect_any` 可循环点击/按键直到目标页出现；`click_if` 不支持 `interval_ms`。
