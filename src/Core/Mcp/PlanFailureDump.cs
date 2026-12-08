@@ -9,6 +9,8 @@ internal static class PlanFailureDump
     // 测试可重定向
     internal static string Root = Path.Combine("build", "failures");
 
+    private static readonly TimeSpan Retention = TimeSpan.FromDays(7);
+
     public static void Save(string planName, string error)
     {
         try
@@ -28,10 +30,30 @@ internal static class PlanFailureDump
                 $"error    {error}",
                 $"frame    {frameNote}"
             ]);
+            PruneExpired();
         }
         catch
         {
             // 落盘失败不影响主流程
+        }
+    }
+
+    // 只清本工具生成的时间戳目录，过一周的现场自动删
+    private static void PruneExpired()
+    {
+        if (!Directory.Exists(Root)) { return; }
+        DateTime cutoff = DateTime.Now - Retention;
+        foreach (string dir in Directory.GetDirectories(Root, "*-plan*"))
+        {
+            string name = Path.GetFileName(dir);
+            if (name.Length <= 15
+                || !DateTime.TryParseExact(name[..15], "yyyyMMdd-HHmmss",
+                    CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime stamp)
+                || stamp >= cutoff)
+            {
+                continue;
+            }
+            Directory.Delete(dir, true);
         }
     }
 

@@ -128,6 +128,8 @@ public sealed class PageActionStep
     public ReadoutDef? Readout { get; set; }
     public double? ValueMin { get; set; }
     public double? ValueMax { get; set; }
+    // 数字所在区域pct[x,y,w,h]，限定参与抽数的行，空则全屏扫
+    public double[]? ReadoutRoi { get; set; }
 
     // walk_to按小地图闭环走位:转向与前进交替，直到接近目标或停滞
     public double NavGain { get; set; } = 0.10;

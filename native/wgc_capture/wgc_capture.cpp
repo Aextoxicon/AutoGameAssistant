@@ -202,12 +202,25 @@ static void destroy_session(WgcSession* s)
     if (!s) return;
     // 非agile对象必须在创建它们的专线释放，否则跨线程析构不完整
     auto cleanup = [s]() {
-        if (s->session) { s->session.Close(); s->session = nullptr; }
-        if (s->framePool && s->frameArrivedToken.value)
+        try
         {
-            s->framePool.FrameArrived(s->frameArrivedToken);
-            s->frameArrivedToken = {};
+            if (s->session) { s->session.Close(); s->session = nullptr; }
         }
+        catch (winrt::hresult_error const& e)
+        {
+            dbg("[wgc] cleanup close failed hr=0x%08x", (unsigned)e.code());
+            s->session = nullptr;
+        }
+        catch (...) { s->session = nullptr; }
+        try
+        {
+            if (s->framePool && s->frameArrivedToken.value)
+            {
+                s->framePool.FrameArrived(s->frameArrivedToken);
+                s->frameArrivedToken = {};
+            }
+        }
+        catch (...) { dbg("[wgc] cleanup unsubscribe failed"); }
         s->framePool = nullptr;
         s->captureItem = nullptr;
         // stagingTex在专线创建

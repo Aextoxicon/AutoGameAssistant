@@ -10,6 +10,9 @@ internal sealed class WindowObservationService
 {
     public const long CacheTtlMs = 750;
 
+    // 最近一次观测失败的原因，观测成功即清空，供调用方诊断
+    public static string? LastOcrError { get; private set; }
+
     private static readonly WindowObservationService Instance = new();
     private readonly object _gate = new();
     private readonly Dictionary<IntPtr, Entry> _entries = [];
@@ -63,16 +66,36 @@ internal sealed class WindowObservationService
             if (frame.Bgra.Length == 0) { return null; }
 
             FrameSignal signal = FrameSignals.Analyze(frame);
+            if (!SimdOcrSource.SupportsLang(lang))
+            {
+                LastOcrError = $"Simd引擎仅支持中文，收到{lang}";
+                return null;
+            }
             string key = "simd|" + (lang ?? "");
             long now = Environment.TickCount64;
             if (!forceRefresh && entry.Cache.TryGet(signal.Digest, key, now, CacheTtlMs, out List<OcrLine>? cached))
             {
+                LastOcrError = null;
                 return BuildOutcome(frame, cached!, snapshotPath, signal, config);
             }
 
             IOcrSource ocr = new SimdOcrSource();
-            if (!ocr.Available) { return null; }
-            List<OcrLine> lines = [.. ocr.Read(frame, new OcrReadSpec(lang, 0, 0, 0, 0))];
+            if (!ocr.Available)
+            {
+                LastOcrError = $"OCR模型不可用: {SimdOcrSource.LoadError ?? "无失败记录"}";
+                return null;
+            }
+            List<OcrLine> lines;
+            try
+            {
+                lines = [.. ocr.Read(frame, new OcrReadSpec(lang, 0, 0, 0, 0))];
+            }
+            catch (Exception ex)
+            {
+                LastOcrError = $"OCR读取失败: {ex.Message}";
+                return null;
+            }
+            LastOcrError = null;
             entry.Cache.Set(signal.Digest, key, now, lines);
             return BuildOutcome(frame, lines, snapshotPath, signal, config);
         }

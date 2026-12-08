@@ -217,6 +217,17 @@ public static class PageActionCompiler
                 }
                 if (step.Readout.Scale < 0) { errors.Add($"{at}.readout.scale 不能为负"); }
             }
+            if (step.ReadoutRoi is not null)
+            {
+                if (step.ReadoutRoi.Length != 4 || step.ReadoutRoi.Any(v => v < 0 || v > 1))
+                {
+                    errors.Add($"{at}.readout_roi 必须是 0~1 的四个值[x,y,w,h]");
+                }
+                if (step.Readout is null)
+                {
+                    errors.Add($"{at}.readout_roi 需要配合 readout 使用");
+                }
+            }
             if (step.Action == "walk_to")
             {
                 if (Math.Abs(step.NavGain) is < 0.01 or > 2)

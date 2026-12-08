@@ -312,8 +312,9 @@
         "car_detail"
       ],
       "anchors": [
-        "你需要钥匙"
-      ]
+        "筛选条件"
+      ],
+      "unless": true
     },
     {
       "action": "click_if",
@@ -382,7 +383,7 @@
       ],
       "expect": "car_detail",
       "wait_ms": 800,
-      "timeout_ms": 8000
+      "timeout_ms": 15000
     }
   ],
   "loop": {
@@ -414,8 +415,9 @@
         ],
         "wait_ms": 800,
         "anchors": [
-          "你需要钥匙"
-        ]
+          "筛选条件"
+        ],
+        "unless": true
       },
       {
         "action": "click_if",
@@ -472,7 +474,7 @@
         ],
         "expect": "car_detail",
         "wait_ms": 800,
-        "timeout_ms": 8000
+        "timeout_ms": 15000
       }
     ],
     "steps": [

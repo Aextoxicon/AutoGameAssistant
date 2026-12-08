@@ -72,11 +72,11 @@ public sealed class PageActionExecutor
                 return Fail(plan.Window, "page_lost", iterations, items, error);
             }
             ObserveOutcome? obs = McpTools.ObserveWindow(plan.Window, null);
-            if (obs is null) { return Fail(plan.Window, "capture_failed", iterations, items, "捕获或OCR不可用"); }
+            if (obs is null) { return Fail(plan.Window, "capture_failed", iterations, items, CaptureError()); }
             if (ApplyGlobals(plan, hwnd, injector, obs))
             {
                 obs = McpTools.ObserveWindow(plan.Window, null);
-                if (obs is null) { return Fail(plan.Window, "capture_failed", iterations, items, "捕获或OCR不可用"); }
+                if (obs is null) { return Fail(plan.Window, "capture_failed", iterations, items, CaptureError()); }
             }
             iterations++;
             string fingerprint = Fingerprint(plan, plan.Loop.Page, obs.Lines, obs.W, obs.H);
@@ -143,6 +143,9 @@ public sealed class PageActionExecutor
         PlanFailureDump.Save(window, $"{code}: {error}");
         return new PageActionResult(false, iterations, items, code, error);
     }
+
+    private static string CaptureError() =>
+        WindowObservationService.LastOcrError is { } e ? $"捕获或OCR不可用（OCR: {e}）" : "捕获或OCR不可用";
 
     internal bool RunSteps(
         PageActionPlan plan,
@@ -362,11 +365,15 @@ public sealed class PageActionExecutor
     internal static bool ShouldCircuitBreak(int consecutiveFailures, int threshold) =>
         threshold <= 0 || consecutiveFailures >= threshold;
 
-    internal static bool StopIfHit(IReadOnlyList<OcrLine> lines, PageActionStep step)
+    internal static bool StopIfHit(IReadOnlyList<OcrLine> lines, int w, int h, PageActionStep step)
     {
         if (step.Readout is not null)
         {
-            double? value = lines.Select(line => Readout.Parse(line.Text, step.Readout))
+            IEnumerable<OcrLine> source = step.ReadoutRoi is { Length: 4 } roi
+                ? lines.Where(l => l.Box.CenterX / w >= roi[0] && l.Box.CenterX / w <= roi[0] + roi[2]
+                    && l.Box.CenterY / h >= roi[1] && l.Box.CenterY / h <= roi[1] + roi[3])
+                : lines;
+            double? value = source.Select(line => Readout.Parse(line.Text, step.Readout))
                 .FirstOrDefault(x => x is not null);
             if (value is null) { return false; }
             if (step.ValueMin is { } min && value < min) { return false; }
@@ -381,9 +388,9 @@ public sealed class PageActionExecutor
             TextNormalizer.Fold(line.Text).Contains(TextNormalizer.Fold(target), StringComparison.Ordinal)));
     }
 
-    internal static bool ClickIfHit(IReadOnlyList<OcrLine> lines, PageActionStep step)
+    internal static bool ClickIfHit(IReadOnlyList<OcrLine> lines, int w, int h, PageActionStep step)
     {
-        bool hit = StopIfHit(lines, step);
+        bool hit = StopIfHit(lines, w, h, step);
         return step.Unless ? !hit : hit;
     }
 
@@ -454,13 +461,13 @@ public sealed class PageActionExecutor
         {
             obs ??= McpTools.ObserveWindow(plan.Window, null);
             if (obs is null) { error = "捕获失败"; return PageStepStatus.Failed; }
-            return StopIfHit(obs.Lines, step) ? PageStepStatus.Stop : PageStepStatus.Continue;
+            return StopIfHit(obs.Lines, obs.W, obs.H, step) ? PageStepStatus.Stop : PageStepStatus.Continue;
         }
         if (step.Action == "skip_iteration_if")
         {
             obs ??= McpTools.ObserveWindow(plan.Window, null);
             if (obs is null) { error = "捕获失败"; return PageStepStatus.Failed; }
-            if (!StopIfHit(obs.Lines, step)) { return PageStepStatus.Continue; }
+            if (!StopIfHit(obs.Lines, obs.W, obs.H, step)) { return PageStepStatus.Continue; }
             return ReturnToPage(plan, step.ReturnPage!, hwnd, injector, step.BackPct, out error)
                 ? PageStepStatus.SkipIteration
                 : PageStepStatus.Failed;
@@ -645,7 +652,7 @@ public sealed class PageActionExecutor
         {
             obs ??= McpTools.ObserveWindow(plan.Window, null);
             if (obs is null) { error = "捕获失败"; return PageStepStatus.Failed; }
-            if (!ClickIfHit(obs.Lines, step)) { return PageStepStatus.Continue; }
+            if (!ClickIfHit(obs.Lines, obs.W, obs.H, step)) { return PageStepStatus.Continue; }
             if (!McpTools.ClickAt(hwnd, step.AtPct![0], step.AtPct[1], new Win32FocusProbe(), injector, out _, out _, out error))
             {
                 return PageStepStatus.Failed;
@@ -815,7 +822,7 @@ public sealed class PageActionExecutor
                 if (ApplyGlobals(plan, hwnd, injector, obs)) { obs = McpTools.ObserveWindow(plan.Window, null); }
                 if (obs is not null)
                 {
-                    bool hit = StopIfHit(obs.Lines, step);
+                    bool hit = StopIfHit(obs.Lines, obs.W, obs.H, step);
                     if (step.UntilGone ? !hit : hit) { return true; }
                 }
             }

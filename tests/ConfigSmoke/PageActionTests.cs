@@ -636,6 +636,30 @@ public class PageActionTests
     }
 
     [Fact]
+    public void FailureDump_PrunesDumpsOlderThanOneWeek()
+    {
+        string root = "build/test-faildump-" + Guid.NewGuid().ToString("N");
+        string old = PlanFailureDump.Root;
+        PlanFailureDump.Root = root;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root, "20260101-000000-plan"));
+            File.WriteAllText(Path.Combine(root, "20260101-000000-plan", "failure.log"), "old");
+            Directory.CreateDirectory(Path.Combine(root, "random-notes"));
+            PlanFailureDump.Save("不存在的窗口", "step_failed: x");
+
+            Assert.Empty(Directory.GetDirectories(root, "20260101-000000-plan"));
+            Assert.Single(Directory.GetDirectories(root, "random-notes"));
+            Assert.Single(Directory.GetDirectories(root, "*-plan"));
+        }
+        finally
+        {
+            PlanFailureDump.Root = old;
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
     public void WaitForFingerprintChange_RejectsUnchangedVehicle()
     {
         PageActionPlan plan = FingerprintPlan();
@@ -839,9 +863,9 @@ public class PageActionTests
         PageActionStep multiple = new() { Action = "stop_if", Anchors = ["领取", "跳过"] };
         PageActionStep miss = new() { Action = "stop_if", Anchor = "继续" };
 
-        Assert.True(PageActionExecutor.StopIfHit(lines, single));
-        Assert.True(PageActionExecutor.StopIfHit(lines, multiple));
-        Assert.False(PageActionExecutor.StopIfHit(lines, miss));
+        Assert.True(PageActionExecutor.StopIfHit(lines, 100, 100, single));
+        Assert.True(PageActionExecutor.StopIfHit(lines, 100, 100, multiple));
+        Assert.False(PageActionExecutor.StopIfHit(lines, 100, 100, miss));
     }
 
     [Fact]
@@ -875,9 +899,9 @@ public class PageActionTests
         PageActionStep hitInverted = new() { Action = "click_if", Anchors = ["免费"], AtPct = [0.5, 0.5], Unless = true };
         PageActionStep missInverted = new() { Action = "click_if", Anchors = ["跳过"], AtPct = [0.5, 0.5], Unless = true };
 
-        Assert.True(PageActionExecutor.ClickIfHit(lines, hit));
-        Assert.False(PageActionExecutor.ClickIfHit(lines, hitInverted));
-        Assert.True(PageActionExecutor.ClickIfHit(lines, missInverted));
+        Assert.True(PageActionExecutor.ClickIfHit(lines, 100, 100, hit));
+        Assert.False(PageActionExecutor.ClickIfHit(lines, 100, 100, hitInverted));
+        Assert.True(PageActionExecutor.ClickIfHit(lines, 100, 100, missInverted));
     }
 
     [Fact]
@@ -1096,10 +1120,37 @@ public class PageActionTests
         PageActionStep step = new() { Readout = def, ValueMin = 70, ValueMax = 80 };
         OcrLine[] lines = [new("", "耐久 77", 1, new OcrBox("耐久 77", 0, 0, 60, 20))];
 
-        Assert.True(PageActionExecutor.StopIfHit(lines, step));
-        Assert.False(PageActionExecutor.StopIfHit(lines, new PageActionStep
+        Assert.True(PageActionExecutor.StopIfHit(lines, 100, 100, step));
+        Assert.False(PageActionExecutor.StopIfHit(lines, 100, 100, new PageActionStep
         {
             Readout = def, ValueMin = 80, ValueMax = 90
+        }));
+    }
+
+    [Fact]
+    public void StopIfHit_ReadoutRoi_ExcludesLinesOutside()
+    {
+        ReadoutDef def = new() { Pattern = "[0-9]+" };
+        OcrLine[] lines =
+        [
+            new("", "伤害 28", 1, new OcrBox("伤害 28", 0, 0, 60, 20)),
+            new("", "耐久 10", 1, new OcrBox("耐久 10", 0, 80, 60, 20))
+        ];
+
+        // 无ROI全屏扫，取到28超上限不触发
+        Assert.False(PageActionExecutor.StopIfHit(lines, 100, 100, new PageActionStep
+        {
+            Readout = def, ValueMax = 20
+        }));
+        // 限定下侧ROI只看到10，触发
+        Assert.True(PageActionExecutor.StopIfHit(lines, 100, 100, new PageActionStep
+        {
+            Readout = def, ValueMax = 20, ReadoutRoi = [0, 0.5, 1, 0.5]
+        }));
+        // ROI内没有数字，不触发
+        Assert.False(PageActionExecutor.StopIfHit(lines, 100, 100, new PageActionStep
+        {
+            Readout = def, ValueMax = 20, ReadoutRoi = [0, 0, 0.2, 0.2]
         }));
     }
 

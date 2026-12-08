@@ -6,9 +6,21 @@ namespace AutoGameAssistant.Core.Exec.Ocr;
 
 public sealed class SimdOcrSource : IOcrSource
 {
-    private static readonly Lazy<PaddleOcrAll> Shared = new(() =>
-        PaddleOcrAll.LoadAsync(ChineseV6TinyModels.Default).GetAwaiter().GetResult());
+    private static readonly Lazy<PaddleOcrAll?> Shared = new(TryLoad);
     private static readonly object Gate = new();
+
+    // 模型加载失败原因，Available为false时读这个诊断
+    public static string? LoadError { get; private set; }
+
+    private static PaddleOcrAll? TryLoad()
+    {
+        try { return PaddleOcrAll.LoadAsync(ChineseV6TinyModels.Default).GetAwaiter().GetResult(); }
+        catch (Exception ex)
+        {
+            LoadError = ex.Message;
+            return null;
+        }
+    }
 
     public string Id => "simd_paddleocr";
 
@@ -17,14 +29,7 @@ public sealed class SimdOcrSource : IOcrSource
         string.IsNullOrWhiteSpace(lang) ||
         lang.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
 
-    public bool Available
-    {
-        get
-        {
-            try { _ = Shared.Value; return true; }
-            catch { return false; }
-        }
-    }
+    public bool Available => Shared.Value is not null;
 
     public IReadOnlyList<OcrLine> Read(RoiFrame frame, OcrReadSpec spec)
     {
@@ -33,7 +38,8 @@ public sealed class SimdOcrSource : IOcrSource
             throw new ArgumentException($"Simd引擎仅支持中文，收到{spec.Lang}", nameof(spec));
         }
 
-        if (frame.Bgra.IsEmpty || frame.Width <= 0 || frame.Height <= 0 || !Available) { return []; }
+        PaddleOcrAll? engine = Shared.Value;
+        if (frame.Bgra.IsEmpty || frame.Width <= 0 || frame.Height <= 0 || engine is null) { return []; }
 
         byte[]? crop = null;
         ReadOnlySpan<byte> pixels = frame.Bgra.Span;
@@ -52,7 +58,7 @@ public sealed class SimdOcrSource : IOcrSource
         PaddleOcrResult result;
         lock (Gate)
         {
-            result = Shared.Value.Run(pixels, width, height, stride, ImagePixelFormat.Bgra32);
+            result = engine.Run(pixels, width, height, stride, ImagePixelFormat.Bgra32);
         }
 
         List<OcrLine> lines = new(result.Lines.Length);
