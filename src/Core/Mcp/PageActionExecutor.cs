@@ -917,7 +917,8 @@ public sealed class PageActionExecutor
         return page is not null && (page == expect || expectAny.Contains(page));
     }
 
-    private static string Fingerprint(
+    // 指纹按量化格+文本排序拼条目，照搬IR的ElementBox方案，1px抖动不换指纹，同名条目异位可区分
+    internal static string Fingerprint(
         PageActionPlan plan,
         string pageId,
         IReadOnlyList<OcrLine> lines,
@@ -934,7 +935,14 @@ public sealed class PageActionExecutor
                 && line.Box.CenterY / height >= y && line.Box.CenterY / height <= y + h);
             if (selected.Any()) { source = selected; }
         }
-        return TextNormalizer.Fold(string.Concat(source.Select(x => x.Text)));
+
+        if (width <= 0 || height <= 0) { return ""; }
+        var entries = source
+            .Where(l => !string.IsNullOrWhiteSpace(l.Text))
+            .Select(l => $"{ElementBox.Quantize(l.Box.CenterY / height)},{ElementBox.Quantize(l.Box.CenterX / width)}:{TextNormalizer.Fold(l.Text)}")
+            .Distinct()
+            .OrderBy(v => v, StringComparer.Ordinal);
+        return string.Join("|", entries);
     }
 
     internal static bool WaitForFingerprintChange(

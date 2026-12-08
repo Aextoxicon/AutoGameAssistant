@@ -59,3 +59,16 @@ dotnet test AutoGameAssistant.sln
 - `config/`：模板与页面动作 plan
 - `skills/`：harness 使用手册
 - `tests/`：自动化测试
+
+## IR 引擎状态（2026-12-08 冻结）
+
+IR/Episode 引擎（`--config`/`--compile-ir`/`TickLoop` 那套）**已冻结，不再是主线**：新功能一律走 page-action（`run-plan`/`aga_run_plan` + `*.plan.json`）。IR 代码保留可编译可测试，仅作算法参考，需要时从中搬运实现到 plan：
+
+| 参考点 | 位置 |
+|---|---|
+| 位置量化观测指纹（bucket 2%+内容 id+哈希） | `ObservationCompiler.ElementBox` / `Digest` |
+| 元素级 diff（appeared/moved/textChanged） | `ObservationDiff` |
+| 失败现场落盘格式 | `FailureDump` |
+| 经验库/自训练晋升机制 | `ConfigCatalog`/`Experience`（搁置） |
+
+搬运进度见 `TODO.md`。

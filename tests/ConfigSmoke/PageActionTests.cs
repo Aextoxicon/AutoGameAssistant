@@ -641,7 +641,8 @@ public class PageActionTests
         PageActionPlan plan = FingerprintPlan();
         ObserveOutcome same = FingerprintObservation("FERRARI");
 
-        bool changed = PageActionExecutor.WaitForFingerprintChange(plan, "detail", "性能分ferrari",
+        bool changed = PageActionExecutor.WaitForFingerprintChange(plan, "detail",
+            PageActionExecutor.Fingerprint(plan, "detail", same.Lines, same.W, same.H),
             () => same, null, out string error, 20);
 
         Assert.False(changed);
@@ -652,12 +653,50 @@ public class PageActionTests
     public void WaitForFingerprintChange_AcceptsNewVehicle()
     {
         PageActionPlan plan = FingerprintPlan();
-        Queue<ObserveOutcome> observations = new([FingerprintObservation("FERRARI"), FingerprintObservation("PAGANI")]);
+        ObserveOutcome first = FingerprintObservation("FERRARI");
+        Queue<ObserveOutcome> observations = new([first, FingerprintObservation("PAGANI")]);
 
-        bool changed = PageActionExecutor.WaitForFingerprintChange(plan, "detail", "性能分ferrari",
+        bool changed = PageActionExecutor.WaitForFingerprintChange(plan, "detail",
+            PageActionExecutor.Fingerprint(plan, "detail", first.Lines, first.W, first.H),
             () => observations.Dequeue(), null, out _, 1000);
 
         Assert.True(changed);
+    }
+
+    [Fact]
+    public void Fingerprint_SameTextDifferentPosition_Differs()
+    {
+        PageActionPlan plan = FingerprintPlan();
+        ObserveOutcome first = new(100, 100,
+            [new OcrLine("full", "领取", 1, new OcrBox("领取", 10, 10, 60, 20))], null, null);
+        ObserveOutcome second = new(100, 100,
+            [new OcrLine("full", "领取", 1, new OcrBox("领取", 10, 50, 60, 20))], null, null);
+
+        string a = PageActionExecutor.Fingerprint(plan, "detail", first.Lines, first.W, first.H);
+        string b = PageActionExecutor.Fingerprint(plan, "detail", second.Lines, second.W, second.H);
+
+        Assert.NotEqual(a, b);
+        Assert.Contains("领取", a);
+    }
+
+    [Fact]
+    public void Fingerprint_SmallJitter_Same()
+    {
+        PageActionPlan plan = FingerprintPlan();
+        ObserveOutcome first = new(400, 400,
+            [
+                new OcrLine("full", "性能分", 1, new OcrBox("性能分", 40, 40, 240, 80)),
+                new OcrLine("full", "FERRARI", 1, new OcrBox("FERRARI", 40, 160, 240, 80))
+            ], null, null);
+        ObserveOutcome second = new(400, 400,
+            [
+                new OcrLine("full", "性能分", 1, new OcrBox("性能分", 42, 42, 240, 80)),
+                new OcrLine("full", "FERRARI", 1, new OcrBox("FERRARI", 42, 162, 240, 80))
+            ], null, null);
+
+        Assert.Equal(
+            PageActionExecutor.Fingerprint(plan, "detail", first.Lines, first.W, first.H),
+            PageActionExecutor.Fingerprint(plan, "detail", second.Lines, second.W, second.H));
     }
 
     private static PageActionPlan FingerprintPlan() => new()
