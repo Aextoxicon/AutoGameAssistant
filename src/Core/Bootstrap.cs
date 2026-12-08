@@ -51,6 +51,11 @@ public static class Bootstrap
             return RunPlan(options.RunPlanPath);
         }
 
+        if (options.CheckPlanPath is not null)
+        {
+            return CheckPlan(options.CheckPlanPath);
+        }
+
         // native日志跟随trace开关，进程级设置一次，早于任何wgc_create
         try
         {
@@ -1256,15 +1261,38 @@ public static class Bootstrap
             PageActionCompileResult compiled = PageActionCompiler.Compile(json);
             if (!compiled.Success || compiled.Plan is null)
             {
-                Console.Error.WriteLine(compiled.Errors.FirstOrDefault() ?? "page-action plan 编译失败");
+                foreach (string e in compiled.Errors) { Console.Error.WriteLine(e); }
                 return 65;
             }
+            foreach (string warn in compiled.Warnings) { Console.Error.WriteLine($"lint: {warn}"); }
             PageActionResult outcome = new PageActionExecutor().Run(compiled.Plan);
             Console.WriteLine(McpServer.PageActionJson(outcome));
             return outcome.Success ? 0 : 69;
         }
 
         Console.Error.WriteLine("plan 缺少 pages，通用页面动作协议必须包含 pages");
+        return 65;
+    }
+
+    // 纯离线校验plan，不碰窗口不执行
+    private static int CheckPlan(string path)
+    {
+        if (!File.Exists(path))
+        {
+            Console.Error.WriteLine($"plan 文件不存在: {path}");
+            return 66;
+        }
+        PageActionCompileResult result = PageActionCompiler.Compile(File.ReadAllText(path));
+        foreach (string warn in result.Warnings) { Console.Error.WriteLine($"lint: {warn}"); }
+        if (result.Success && result.Plan is { } plan)
+        {
+            Console.WriteLine(
+                $"ok pages={plan.Pages.Count} start_steps={plan.StartSteps.Count}"
+                + $" loop_steps={plan.Loop?.Steps.Count ?? 0} advance_steps={plan.Loop?.AdvanceSteps.Count ?? 0}"
+                + $" max_iterations={plan.Loop?.MaxIterations ?? 0}");
+            return 0;
+        }
+        foreach (string e in result.Errors) { Console.Error.WriteLine(e); }
         return 65;
     }
 

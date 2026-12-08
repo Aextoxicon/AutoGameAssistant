@@ -206,58 +206,6 @@
       "wait_ms": 1500
     },
     {
-      "action": "click_at",
-      "at_pct": [
-        0.906,
-        0.964
-      ],
-      "optional": true,
-      "skip_if_pages": [
-        "league",
-        "multi_home"
-      ],
-      "wait_ms": 1500
-    },
-    {
-      "action": "click_at",
-      "at_pct": [
-        0.906,
-        0.964
-      ],
-      "optional": true,
-      "skip_if_pages": [
-        "league",
-        "multi_home"
-      ],
-      "wait_ms": 1500
-    },
-    {
-      "action": "click_at",
-      "at_pct": [
-        0.906,
-        0.964
-      ],
-      "optional": true,
-      "skip_if_pages": [
-        "league",
-        "multi_home"
-      ],
-      "wait_ms": 1500
-    },
-    {
-      "action": "click_at",
-      "at_pct": [
-        0.906,
-        0.964
-      ],
-      "optional": true,
-      "skip_if_pages": [
-        "league",
-        "multi_home"
-      ],
-      "wait_ms": 1500
-    },
-    {
       "action": "click_any",
       "anchors": [
         "继续",
@@ -420,21 +368,6 @@
           "跳过"
         ],
         "at_pct": [
-          0.936,
-          0.467
-        ],
-        "wait_ms": 1600
-      },
-      {
-        "action": "click_if",
-        "anchors": [
-          "获取图纸",
-          "获得该车辆的图纸以解锁",
-          "获取钥匙！",
-          "获取这辆车的钥匙以解锁",
-          "跳过"
-        ],
-        "at_pct": [
           0.906,
           0.964
         ],
@@ -472,21 +405,6 @@
           "rewards"
         ],
         "wait_ms": 2500
-      },
-      {
-        "action": "click_if",
-        "anchors": [
-          "获取图纸",
-          "获得该车辆的图纸以解锁",
-          "获取钥匙！",
-          "获取这辆车的钥匙以解锁",
-          "跳过"
-        ],
-        "at_pct": [
-          0.936,
-          0.467
-        ],
-        "wait_ms": 1600
       },
       {
         "action": "click_if",
@@ -576,21 +494,6 @@
           "跳过"
         ],
         "at_pct": [
-          0.936,
-          0.467
-        ],
-        "wait_ms": 1600
-      },
-      {
-        "action": "click_if",
-        "anchors": [
-          "获取图纸",
-          "获得该车辆的图纸以解锁",
-          "获取钥匙！",
-          "获取这辆车的钥匙以解锁",
-          "跳过"
-        ],
-        "at_pct": [
           0.906,
           0.964
         ],
@@ -628,21 +531,6 @@
           "rewards"
         ],
         "wait_ms": 2500
-      },
-      {
-        "action": "click_if",
-        "anchors": [
-          "获取图纸",
-          "获得该车辆的图纸以解锁",
-          "获取钥匙！",
-          "获取这辆车的钥匙以解锁",
-          "跳过"
-        ],
-        "at_pct": [
-          0.936,
-          0.467
-        ],
-        "wait_ms": 1600
       },
       {
         "action": "click_if",
@@ -699,26 +587,6 @@
           "league",
           "multi_home"
         ]
-      },
-      {
-        "action": "wait",
-        "wait_ms": 1800,
-        "skip_if_pages": [
-          "league",
-          "multi_home"
-        ]
-      },
-      {
-        "action": "click_any",
-        "anchors": [
-          "返回"
-        ],
-        "optional": true,
-        "skip_if_pages": [
-          "league",
-          "multi_home"
-        ],
-        "wait_ms": 1500
       },
       {
         "action": "click_any",

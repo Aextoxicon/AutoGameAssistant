@@ -8,6 +8,9 @@ public sealed record PageActionCompileResult(
     PageActionPlan? Plan,
     IReadOnlyList<string> Errors)
 {
+    // lint提醒不拦编译，空数组缺省
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+
     public static PageActionCompileResult Fail(IReadOnlyList<string> errors) => new(false, null, errors);
 }
 
@@ -69,8 +72,44 @@ public static class PageActionCompiler
             ValidateSteps(plan.Loop.Steps, plan.Pages, "loop.steps", errors, true);
             ValidateSteps(plan.Loop.AdvanceSteps, plan.Pages, "loop.advance_steps", errors, false, false);
         }
-        return errors.Count > 0 ? PageActionCompileResult.Fail(errors) : new PageActionCompileResult(true, plan, []);
+        List<string> warnings = [];
+        Lint(plan, errors, warnings);
+        return errors.Count > 0 ? PageActionCompileResult.Fail(errors) : new PageActionCompileResult(true, plan, []) { Warnings = warnings };
     }
+
+    // loop里相邻完全重复的步骤（只允许时序字段不同）是纯赘肉，循环重试本身就覆盖，拒绝执行
+    // start_steps只跑一轮，连续相同optional步骤可能是处理叠弹窗的合法写法，降为warning
+    private static void Lint(PageActionPlan plan, List<string> errors, List<string> warnings)
+    {
+        LintSteps(plan.StartSteps, "start_steps", warnings, warnings);
+        if (plan.Loop is null) { return; }
+        LintSteps(plan.Loop.Steps, "loop.steps", errors, warnings);
+        LintSteps(plan.Loop.AdvanceSteps, "loop.advance_steps", errors, warnings);
+    }
+
+    private static void LintSteps(IReadOnlyList<PageActionStep> steps, string path, List<string> dupFindings, List<string>? warnings = null)
+    {
+        string? prev = null;
+        for (int i = 0; i < steps.Count; i++)
+        {
+            PageActionStep step = steps[i];
+            string key = StepKey(step);
+            if (step.Action != "wait" && key == prev)
+            {
+                dupFindings.Add($"{path}[{i}] 与上一步完全相同，重复步骤应删掉靠循环重试");
+            }
+            prev = key;
+            if (warnings is not null && step.Action == "click_at" && step.TimeoutMs > 0 && step.Expect is null && step.ExpectAny.Count == 0)
+            {
+                warnings.Add($"{path}[{i}] click_at 带 timeout_ms 但没有 expect，超时后无法定位页面");
+            }
+        }
+    }
+
+    private static string StepKey(PageActionStep s) =>
+        $"{s.Action}|{s.Anchor}|{string.Join(",", s.Anchors)}|{Arr(s.AtPct)}|{s.Key}|{s.Times}|{s.DoublePress}|{s.Unless}|{s.Expect}|{string.Join(",", s.ExpectAny)}|{string.Join(",", s.TimeoutExpectAny)}|{s.SkipIfPage}|{string.Join(",", s.SkipIfPages)}|{s.Optional}|{s.Dx}|{s.Dy}|{s.Readout?.Pattern}|{s.Readout?.Scale}|{s.ValueMin}|{s.ValueMax}|{Arr(s.ReadoutRoi)}|{Arr(s.FromPct)}|{Arr(s.ToPct)}|{s.Selection}|{s.UntilGone}|{Arr(s.BackPct)}|{s.ReturnPage}";
+
+    private static string Arr(double[]? v) => v is null ? "" : string.Join(",", v);
 
     private static void ValidateLabelMap(PageActionPlan plan, List<string> errors)
     {

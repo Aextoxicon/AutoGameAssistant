@@ -1,3 +1,4 @@
+using System.Text.Json;
 using AutoGameAssistant.Contracts;
 using AutoGameAssistant.Core.Config;
 using AutoGameAssistant.Core.Exec.Capture;
@@ -67,6 +68,110 @@ public class PageActionTests
         Assert.Contains(result.Plan.Loop!.Steps, s =>
             s.Action == "click_at" && s.AtPct is { Length: 2 } pct
             && pct[0] == 0.67 && pct[1] == 0.155);
+    }
+
+    [Fact]
+    public void Compile_Lint_RejectsAdjacentDuplicateSteps()
+    {
+        const string plan = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "loop": { "page": "home", "next_key": "Right",
+            "steps": [
+              { "action": "click_at", "at_pct": [0.5, 0.5], "wait_ms": 800 },
+              { "action": "click_at", "at_pct": [0.5, 0.5], "wait_ms": 1200 }
+            ] }
+        }
+        """;
+        PageActionCompileResult result = PageActionCompiler.Compile(plan);
+
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, e => e.Contains("loop.steps[1] 与上一步完全相同"));
+    }
+
+    [Fact]
+    public void Compile_Lint_AllowsDuplicateSeparatedByWait()
+    {
+        const string plan = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "start_steps": [
+            { "action": "click_at", "at_pct": [0.5, 0.5] },
+            { "action": "wait", "wait_ms": 1000 },
+            { "action": "click_at", "at_pct": [0.5, 0.5] }
+          ]
+        }
+        """;
+        PageActionCompileResult result = PageActionCompiler.Compile(plan);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+    }
+
+    [Fact]
+    public void Compile_Lint_WarnsClickAtTimeoutWithoutExpect()
+    {
+        const string plan = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "start_steps": [
+            { "action": "click_at", "at_pct": [0.5, 0.5], "timeout_ms": 8000 }
+          ]
+        }
+        """;
+        PageActionCompileResult result = PageActionCompiler.Compile(plan);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Contains(result.Warnings, w => w.Contains("start_steps[0] click_at"));
+    }
+
+    [Fact]
+    public void ValidatePlan_ReturnsAllErrorsAndStats()
+    {
+        const string bad = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "start_steps": [
+            { "action": "click", "anchor": "Start", "expect": "missing" }
+          ],
+          "loop": { "page": "home", "next_key": "Right",
+            "steps": [
+              { "action": "click_at", "at_pct": [0.5, 0.5] },
+              { "action": "click_at", "at_pct": [0.5, 0.5] }
+            ] }
+        }
+        """;
+        using JsonDocument doc = JsonDocument.Parse("{\"plan_json\":" + JsonSerializer.Serialize(bad) + "}");
+
+        (string text, bool isError) = McpServer.ValidatePlan(doc.RootElement);
+
+        Assert.True(isError);
+        Assert.Contains("\"errors\":[", text);
+        Assert.Contains("expect", text);
+        Assert.Contains("完全相同", text);
+        Assert.False(text.Contains("\"stats\""));
+    }
+
+    [Fact]
+    public void ValidatePlan_ReturnsStatsForValidPlan()
+    {
+        const string plan = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "loop": { "page": "home", "next_key": "Right", "max_iterations": 5, "steps": [] }
+        }
+        """;
+        using JsonDocument doc = JsonDocument.Parse("{\"plan_json\":" + JsonSerializer.Serialize(plan) + "}");
+
+        (string text, bool isError) = McpServer.ValidatePlan(doc.RootElement);
+
+        Assert.False(isError);
+        Assert.Contains("\"ok\":true", text);
+        Assert.Contains("\"max_iterations\":5", text);
     }
 
     [Fact]

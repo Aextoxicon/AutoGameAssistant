@@ -44,6 +44,9 @@ public sealed record CliOptions(
     // --window让--ticks走窗口而不是合成帧
     public string? EpisodeWindow { get; init; }
 
+    // --check-plan只做plan编译校验，不执行
+    public string? CheckPlanPath { get; init; }
+
     // 编译产物全Hypothesis时用它跑
     public string? LoopId { get; init; }
 
@@ -162,6 +165,7 @@ public static class CliFlags
     public const string Force = "--force";
     public const string ListWindows = "--list-windows";
     public const string Check = "--check";
+    public const string CheckPlan = "--check-plan";
     public const string ShortHelp = "-h";
     public const string Help = "--help";
 }
@@ -177,6 +181,7 @@ public static class Cli
         int ticks = 8;
         bool list = false;
         bool check = false;
+        string? checkPlanPath = null;
         bool help = false;
         bool deps = false;
         string? captureWindow = null;
@@ -396,6 +401,13 @@ public static class Cli
                 case CliFlags.Check:
                     check = true;
                     break;
+                case CliFlags.CheckPlan when i + 1 < args.Length:
+                    checkPlanPath = args[++i];
+                    break;
+                case CliFlags.CheckPlan:
+                    Console.Error.WriteLine("缺少 plan 文件: --check-plan <path>");
+                    checkPlanPath = "";
+                    break;
                 case CliFlags.RunPlan when i == 0:
                     runPlanCommand = true;
                     if (i + 1 < args.Length) { runPlanPath = args[++i]; }
@@ -444,6 +456,7 @@ public static class Cli
         {
             EpisodeWindow = episodeWindow,
             LoopId = loopId,
+            CheckPlanPath = checkPlanPath,
             PickPath = pickPath,
             SpatialFramePath = spatialPath,
             SpatialWindowTitle = spatialWindow,
@@ -617,6 +630,7 @@ public static class Cli
         Console.WriteLine("  --ask                配合--config/--window:输出提示词+配置+屏幕OCR,整段丢给网页模型出plan");
         Console.WriteLine("  --mcp                stdio上跑MCP server,暴露observe/click/press给外部harness");
         Console.WriteLine("  run-plan <plan.json> 执行结构化扫描plan,逐卡OCR检查锚点并输出JSON结果");
+        Console.WriteLine("  --check-plan <path>  纯离线校验plan合法性,返回全部错误与lint警告,不执行");
         Console.WriteLine("  --supervise-plan <plan.json> 配 --job-dir 后台守护该plan,失败写 needs_help");
         Console.WriteLine("  --max-items <n>      配 --supervise-plan,累计完成条目达到n就收尾退出");
         Console.WriteLine("  --until <时间>       配 --supervise-plan,到该时间收尾退出,ISO或本地时间字符串");
