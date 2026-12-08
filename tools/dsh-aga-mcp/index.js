@@ -62,7 +62,7 @@ export function apply(ctx) {
       name: 'aga_run_elevated',
       description:
         '以管理员权限运行AutoGameAssistant的页面动作plan。游戏窗口是高完整性级别，普通aga_click会被UIPI拦截，必须用本工具跑plan。' +
-        '返回{ok, rc, output, error}。plan传相对仓库根目录的路径（如config/gfl2.daily-full.plan.json）或绝对路径。' +
+        '返回{ok, rc, output, error}。plan传相对仓库根目录的路径（如config/gfl2/daily-full.plan.json）或绝对路径。' +
         '结果由提权runner写文件后读回，不依赖MCP stdio。长时间战斗plan可能跑几分钟，工具调用需相应超时。',
       parameters: {
         plan: { ...STR, description: 'plan文件路径', required: true },

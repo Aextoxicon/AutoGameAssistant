@@ -708,6 +708,8 @@ public static class Bootstrap
             ConfigInitializer.FindTemplate(AppContext.BaseDirectory));
         if (configDir is null) { return ""; }
 
+        string gameJson = Path.Combine(configDir, value, "game.json");
+        if (File.Exists(gameJson)) { return gameJson; }
         string named = Path.Combine(configDir, $"game.{value}.json");
         if (File.Exists(named)) { return named; }
         string direct = Path.Combine(configDir, value);
@@ -809,7 +811,7 @@ public static class Bootstrap
 
         if (string.IsNullOrWhiteSpace(gameId))
         {
-            Console.Error.WriteLine("--record 需要 --game-id <slug>：录制产物落 config/game.<slug>.ir.json");
+            Console.Error.WriteLine("--record 需要 --game-id <slug>：录制产物落 config/<slug>/ir.json");
             return 64;
         }
 
@@ -1116,7 +1118,9 @@ public static class Bootstrap
         GameConfig config = load.Config;
         ApplyGameMeta(config, slug);
         CompilePlan merged = PlanMerger.Merge(plan, config);
-        string output = Path.Combine(Path.GetDirectoryName(template)!, $"game.{slug}.ir.json");
+        string gameDir = Path.Combine(Path.GetDirectoryName(template)!, slug);
+        Directory.CreateDirectory(gameDir);
+        string output = Path.Combine(gameDir, "ir.json");
         CompileResult result = IrCompiler.Compile(config, IrCompiler.FromPlan(merged), output, force);
         if (!result.Success)
         {
@@ -1234,7 +1238,11 @@ public static class Bootstrap
         bool pageActions;
         try
         {
-            using JsonDocument document = JsonDocument.Parse(json);
+            using JsonDocument document = JsonDocument.Parse(json, new JsonDocumentOptions
+            {
+                CommentHandling = JsonCommentHandling.Skip,
+                AllowTrailingCommas = true
+            });
             pageActions = document.RootElement.TryGetProperty("pages", out _);
         }
         catch (JsonException e)

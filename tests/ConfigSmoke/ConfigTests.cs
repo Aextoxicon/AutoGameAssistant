@@ -485,9 +485,9 @@ public class ConfigTests
     [Fact]
     public void AsphaltConfigs_HavePositiveCareerAnchor()
     {
-        foreach (string name in new[] { "game.asphalt.json", "game.asphalt.ir.json" })
+        foreach (string name in new[] { "game.json", "ir.json" })
         {
-            string path = Path.Combine(Path.GetDirectoryName(ConfigPath)!, name);
+            string path = Path.Combine(Path.GetDirectoryName(ConfigPath)!, "asphalt", name);
             GameConfig config = AgaJson.ParseConfig(File.ReadAllText(path))!;
 
             // 正向expect认“保证解锁”，无负向expect，无登记

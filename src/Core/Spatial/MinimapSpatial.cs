@@ -5,7 +5,7 @@ using AutoGameAssistant.Core.Exec.Vision;
 
 namespace AutoGameAssistant.Core.Spatial;
 
-// 小地图空间读数：朝向取小箭头头部，目标取青色点，ClearancePx为沿朝向射线撞到不可走像素的距离
+// 小地图空间读数:朝向取小箭头头部，目标取青色点，ClearancePx为沿朝向射线撞到不可走像素的距离
 public sealed record SpatialReading(
     double Heading,
     double? Bearing,
@@ -37,7 +37,7 @@ public sealed record SpatialOptions(
     public HsvBand TargetBand { get; init; } = HsvBand.Cyan;
 }
 
-// 纯像素计算，不含IO；坐标沿用整帧像素，ROI由SpatialOptions给出
+// 纯像素计算，不含IO，坐标沿用整帧像素，ROI由SpatialOptions给出
 public static class MinimapSpatial
 {
     public static SpatialReading? Measure(RoiFrame frame, SpatialOptions options)
@@ -69,7 +69,7 @@ public static class MinimapSpatial
         return new SpatialReading(heading, bearing, err, along, lateral, clearance, blockedBy, openDir, openClear, targetX, targetY);
     }
 
-    // 误差大先转；只有植被这种确定障碍算挡，圆形地图外的黑边不可判
+    // 误差大先转，只有植被这种确定障碍算挡，圆形地图外的黑边不可判
     public static string Decide(SpatialReading reading, SpatialOptions options)
     {
         if (reading.Err is { } err && Math.Abs(err) > options.TolDeg) { return "turn"; }
@@ -125,7 +125,7 @@ public static class MinimapSpatial
 
         if (comps.Count == 0) { cx = cy = 0; return false; }
 
-        // 相邻碎块合为一簇；地图左上角青色UI条又长又扁，目标标记是紧凑点簇
+        // 相邻碎块合为一簇，地图左上角青色UI条又长又扁，目标标记是紧凑点簇
         int[] parent = Enumerable.Range(0, comps.Count).ToArray();
         static int FindRoot(int[] p, int i)
         {
@@ -166,7 +166,7 @@ public static class MinimapSpatial
             int bw = g.maxX - g.minX + 1, bh = g.maxY - g.minY + 1;
             if (g.n < 20 || Math.Max(bw, bh) > 40 || Math.Max(bw, bh) > 2 * Math.Min(bw, bh)) { continue; }
             double gx = (double)g.sx / g.n, gy = (double)g.sy / g.n;
-            // 跟踪上一拍的目标：靠近旧目标的分更高，远离的按像素数兜底
+            // 跟踪上一拍的目标:靠近旧目标的分更高，远离的按像素数兜底
             double dist = Math.Sqrt((gx - prefX) * (gx - prefX) + (gy - prefY) * (gy - prefY));
             double score = hasPref && dist <= 70 ? 10000 - dist : g.n;
             if (score > bestScore) { bestScore = score; best = (gx, gy); }

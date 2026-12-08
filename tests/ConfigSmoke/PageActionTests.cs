@@ -36,7 +36,7 @@ public class PageActionTests
     [Fact]
     public void Compile_NteNavigationPlan_Succeeds()
     {
-        string path = TestPaths.Find("config", "nte.navigation.plan.json");
+        string path = TestPaths.Find("config", "nte", "navigation.plan.json");
         PageActionCompileResult result = PageActionCompiler.Compile(File.ReadAllText(path));
 
         Assert.True(result.Success, string.Join("; ", result.Errors));
@@ -47,13 +47,26 @@ public class PageActionTests
     [Fact]
     public void Compile_AsphaltDailyRewardPlan_Succeeds()
     {
-        string path = TestPaths.Find("config", "asphalt.daily-reward.plan.json");
+        string path = TestPaths.Find("config", "asphalt", "daily-reward.plan.json");
         PageActionCompileResult result = PageActionCompiler.Compile(File.ReadAllText(path));
 
         Assert.True(result.Success, string.Join("; ", result.Errors));
-        Assert.Equal("Asphalt", result.Plan!.Window);
+        Assert.Equal("Asphalt - v", result.Plan!.Window);
         Assert.Equal("event_list", result.Plan.Loop!.Page);
         Assert.Contains(result.Plan.Pages, x => x.Key == "detail");
+    }
+
+    [Fact]
+    public void Compile_AsphaltGlobalLeaguePlan_Succeeds()
+    {
+        string path = TestPaths.Find("config", "asphalt", "global-league.plan.json");
+        PageActionCompileResult result = PageActionCompiler.Compile(File.ReadAllText(path));
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Contains(result.Plan!.LabelMap.Keys, k => k == "黄金");
+        Assert.Contains(result.Plan.Loop!.Steps, s =>
+            s.Action == "click_at" && s.AtPct is { Length: 2 } pct
+            && pct[0] == 0.67 && pct[1] == 0.155);
     }
 
     [Fact]
@@ -599,6 +612,30 @@ public class PageActionTests
     }
 
     [Fact]
+    public void FailureDump_WritesLogWithoutFrame()
+    {
+        string root = "build/test-faildump-" + Guid.NewGuid().ToString("N");
+        string old = PlanFailureDump.Root;
+        PlanFailureDump.Root = root;
+        try
+        {
+            PlanFailureDump.Save("不存在的窗口", "step_failed: start_steps[0] press: 失败 @no_page");
+
+            string[] dirs = Directory.GetDirectories(root);
+            Assert.Single(dirs);
+            string log = File.ReadAllText(Path.Combine(dirs[0], "failure.log"));
+            Assert.Contains("step_failed", log);
+            Assert.Contains("<no frame>", log);
+            Assert.False(File.Exists(Path.Combine(dirs[0], "frame.bmp")));
+        }
+        finally
+        {
+            PlanFailureDump.Root = old;
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
     public void WaitForFingerprintChange_RejectsUnchangedVehicle()
     {
         PageActionPlan plan = FingerprintPlan();
@@ -805,6 +842,86 @@ public class PageActionTests
     }
 
     [Fact]
+    public void Compile_LabelActions_Succeed()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": { "league": { "anchors": ["做好准备"] }, "grid": { "anchors": ["图纸"] } },
+          "label_map": { "青铜": [0.5, 0.146], "铂金": [0.6725, 0.146] },
+          "start_steps": [
+            { "action": "capture_label", "interval_ms": 600, "timeout_ms": 6000, "optional": true },
+            { "action": "click_label", "at_pct": [0.6253, 0.153], "wait_ms": 500 }
+          ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal([0.5, 0.146], result.Plan!.LabelMap["青铜"]);
+        Assert.Equal(["capture_label", "click_label"], result.Plan.StartSteps.Select(s => s.Action));
+        Assert.Equal(600, result.Plan.StartSteps[0].IntervalMs);
+        Assert.Equal(6000, result.Plan.StartSteps[0].TimeoutMs);
+        Assert.Equal([0.6253, 0.153], result.Plan.StartSteps[1].AtPct!);
+    }
+
+    [Fact]
+    public void Compile_LabelMap_RejectsOutOfRangePct()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": { "league": { "anchors": ["做好准备"] } },
+          "label_map": { "青铜": [1.5, 0.146] },
+          "start_steps": [ { "action": "capture_label" } ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, e => e.Contains("label_map/青铜"));
+    }
+
+    [Fact]
+    public void MatchLabel_PrefersLongestName()
+    {
+        OcrLine[] lines = [new("full", "铂金", 1, new OcrBox("铂金", 100, 100, 40, 20))];
+        PageActionPlan plan = new() { LabelMap = { ["金"] = [0.5, 0.5], ["铂金"] = [0.67, 0.15] } };
+
+        Assert.Equal("铂金", PageActionExecutor.MatchLabel(plan, lines));
+    }
+
+    [Fact]
+    public void MatchLabel_ReturnsNullWhenNoLabelVisible()
+    {
+        OcrLine[] lines = [new("full", "做好准备", 1, new OcrBox("做好准备", 100, 100, 80, 20))];
+        PageActionPlan plan = new() { LabelMap = { ["铂金"] = [0.67, 0.15] } };
+
+        Assert.Null(PageActionExecutor.MatchLabel(plan, lines));
+    }
+
+    [Fact]
+    public void Compile_PlanCommentsAreIgnored()
+    {
+        const string json = """
+        {
+          // 标签会随分数变化，改这里即可
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          /*备忘录也可以这样写*/
+          "start_steps": [ { "action": "press", "key": "Q" } ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal("Q", result.Plan!.StartSteps[0].Key);
+    }
+
+    [Fact]
     public void Compile_GlobalClicks_Succeeds()
     {
         const string json = """
@@ -854,6 +971,142 @@ public class PageActionTests
         GlobalPixelRule rule = Assert.Single(result.Plan!.GlobalPixels);
         Assert.Equal([0.95, 0.1], rule.AtPct);
         Assert.Equal(0.1, rule.MinRatio);
+    }
+
+    [Fact]
+    public void Compile_GlobalPixels_Servo_DoesNotRequireAtPct()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "global_pixels": [ {
+            "region_pct": [0.7, 0.1, 0.3, 0.4],
+            "hsv_min": [0.0, 0.7, 0.4],
+            "hsv_max": [0.06, 1.0, 1.0],
+            "servo": true,
+            "gain": 1,
+            "deadzone_pct": 0.05,
+            "max_dx": 100
+          } ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        GlobalPixelRule rule = Assert.Single(result.Plan!.GlobalPixels);
+        Assert.True(rule.Servo);
+        Assert.Empty(rule.AtPct);
+        Assert.Equal(100, rule.MaxDx);
+    }
+
+    [Fact]
+    public void Compile_MaxConsecutiveFailures_AcceptsThreshold()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "max_consecutive_failures": 3
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal(3, result.Plan!.MaxConsecutiveFailures);
+    }
+
+    [Fact]
+    public void FailureHelpers_ClassifyAndCircuitBreak()
+    {
+        Assert.Equal("@page:home", PageActionExecutor.FailureTag("home"));
+        Assert.Equal("@no_page", PageActionExecutor.FailureTag(null));
+        Assert.True(PageActionExecutor.ShouldCircuitBreak(1, 0));
+        Assert.False(PageActionExecutor.ShouldCircuitBreak(1, 3));
+        Assert.True(PageActionExecutor.ShouldCircuitBreak(3, 3));
+    }
+
+    [Fact]
+    public void Compile_StopIfReadout_DoesNotRequireAnchor()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "start_steps": [
+            { "action": "stop_if", "readout": { "pattern": "[0-9]+" }, "value_min": 70, "value_max": 80 }
+          ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        PageActionStep step = Assert.Single(result.Plan!.StartSteps);
+        Assert.NotNull(step.Readout);
+        Assert.Equal(70, step.ValueMin);
+        Assert.Equal(80, step.ValueMax);
+    }
+
+    [Fact]
+    public void StopIfHit_ReadoutRange_MatchesNumericValue()
+    {
+        ReadoutDef def = new() { Pattern = "[0-9]+" };
+        PageActionStep step = new() { Readout = def, ValueMin = 70, ValueMax = 80 };
+        OcrLine[] lines = [new("", "耐久 77", 1, new OcrBox("耐久 77", 0, 0, 60, 20))];
+
+        Assert.True(PageActionExecutor.StopIfHit(lines, step));
+        Assert.False(PageActionExecutor.StopIfHit(lines, new PageActionStep
+        {
+            Readout = def, ValueMin = 80, ValueMax = 90
+        }));
+    }
+
+    [Fact]
+    public void GlobalPixels_Servo_MovesTowardCentroid()
+    {
+        PageActionPlan plan = new()
+        {
+            Window = "Game",
+            Pages = new Dictionary<string, PageActionPage> { ["home"] = new() { Anchors = ["Home"] } },
+            GlobalPixels =
+            [
+                new GlobalPixelRule
+                {
+                    RegionPct = [0, 0, 1, 1],
+                    HsvMin = [0, 0.7, 0.5],
+                    HsvMax = [0.06, 1, 1],
+                    MinRatio = 0.001,
+                    CooldownMs = 60000,
+                    Servo = true,
+                    Gain = 1,
+                    DeadzonePct = 0.05,
+                    MaxDx = 100
+                }
+            ]
+        };
+        GlobalPixelTracker tracker = new(1, new TrackingProbe());
+        TrackingInjector injector = new();
+        ObserveOutcome obs = GlobalClickObservation(100, 100);
+        byte[] pixels = new byte[100 * 100 * 4];
+        for (int y = 20; y < 40; y++)
+        {
+            for (int x = 75; x < 100; x++)
+            {
+                int at = (y * 100 + x) * 4;
+                pixels[at + 2] = 255;
+                pixels[at + 3] = 255;
+            }
+        }
+        RoiFrame frame = new("full", 0, pixels, 100, 100, 400);
+
+        Assert.True(tracker.Apply(plan, IntPtr.Zero, injector, obs, frame));
+        Assert.Equal(0, injector.Clicks);
+        (int dx, int dy) = Assert.Single(injector.Moves);
+        Assert.Equal(74, dx);
+        Assert.Equal(-41, dy);
     }
 
     [Fact]
@@ -1155,6 +1408,7 @@ public class PageActionTests
         public int Clicks { get; private set; }
         public int Keys { get; private set; }
         public int LastVk { get; private set; }
+        public List<(int Dx, int Dy)> Moves { get; } = [];
         public bool Available => true;
 
         public bool Send(int vk, int holdMs, int burst)
@@ -1167,6 +1421,12 @@ public class PageActionTests
         public bool SendClick(int screenX, int screenY)
         {
             Clicks++;
+            return true;
+        }
+
+        public bool SendMouseMove(int dx, int dy)
+        {
+            Moves.Add((dx, dy));
             return true;
         }
     }

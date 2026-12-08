@@ -27,7 +27,7 @@ build-aot.bat 261130
 dist\aga.exe --mcp
 
 # 执行页面动作 plan（非提权；高完整性级别游戏窗口会被 UIPI 拦截）
-dist\aga.exe run-plan config\asphalt.daily-reward.plan.json
+dist\aga.exe run-plan config\asphalt\daily-reward.plan.json
 
 # 查看帮助
 dist\aga.exe --help

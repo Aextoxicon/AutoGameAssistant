@@ -12,6 +12,10 @@ public sealed class PageActionPlan
     public List<GlobalPixelRule> GlobalPixels { get; set; } = [];
     public List<GlobalKeyRule> GlobalKeys { get; set; } = [];
     public PlanSpatialOptions? Spatial { get; set; }
+    // 标签文字到坐标的映射，capture_label识别文字，click_label点对应坐标
+    public Dictionary<string, double[]> LabelMap { get; set; } = [];
+    // 连续失败达到该值即熔断，0表示首败即停
+    public int MaxConsecutiveFailures { get; set; }
 }
 
 public sealed class PlanSpatialOptions
@@ -56,8 +60,13 @@ public sealed class GlobalPixelRule
     public double MinRatio { get; set; } = 0.05;
     public int CooldownMs { get; set; } = 2000;
     public List<string> ExcludePages { get; set; } = [];
-    // 命中后点击的固定客户区坐标
+    // 命中后点击的固定客户区坐标，servo模式不用
     public double[] AtPct { get; set; } = [];
+    // servo模式按命中像素质心输出鼠标方向，不点固定坐标
+    public bool Servo { get; set; }
+    public double Gain { get; set; } = 1;
+    public double DeadzonePct { get; set; } = 0.05;
+    public int MaxDx { get; set; } = 100;
 }
 
 public sealed class PageActionPage
@@ -115,8 +124,12 @@ public sealed class PageActionStep
     // mouse_move的相对位移像素，模拟裸鼠标移动转视角
     public int Dx { get; set; }
     public int Dy { get; set; }
+    // stop_if/click_if按OCR抽数判定，pattern为空取第一个数
+    public ReadoutDef? Readout { get; set; }
+    public double? ValueMin { get; set; }
+    public double? ValueMax { get; set; }
 
-    // walk_to按小地图闭环走位：转向与前进交替，直到接近目标或停滞
+    // walk_to按小地图闭环走位:转向与前进交替，直到接近目标或停滞
     public double NavGain { get; set; } = 0.10;
     public double NavTol { get; set; } = 15;
     public int NavTicks { get; set; } = 120;
@@ -127,7 +140,7 @@ public sealed class PageActionStep
     // 开走前先转一格量出度/像素，视角切换后不必改配置
     public bool NavAutoGain { get; set; } = true;
     public int NavProbeDx { get; set; } = 200;
-    // 游戏卡顿：转视角后等渲染落地的时长，其他动作之间的通用间隔
+    // 游戏卡顿:转视角后等渲染落地的时长，其他动作之间的通用间隔
     public int NavTurnSettleMs { get; set; } = 500;
     public int NavGapMs { get; set; } = 200;
 }

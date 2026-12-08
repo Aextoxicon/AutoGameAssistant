@@ -38,6 +38,9 @@ native/third_party/opencv/
 
 /config/game.*.json
 !/config/game.example.json
+# 游戏子目录里生成的候选池与IR，跟 plan 一起按游戏归档但不入库
+/config/*/game.json
+/config/*/ir.json
 
 
 /models/*.gguf

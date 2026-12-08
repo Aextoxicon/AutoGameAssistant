@@ -1,0 +1,168 @@
+{
+  "window": "Asphalt - v",
+  "pages": {
+    "career": {
+      "anchors": [
+        "进行生涯模式"
+      ]
+    },
+    "daily_events": {
+      "anchors": [
+        "探索赛事"
+      ]
+    },
+    "event_list": {
+      "anchors": [
+        "精选奖励"
+      ],
+      "identity_pct": [
+        0.08,
+        0.17,
+        0.4,
+        0.06
+      ]
+    },
+    "detail": {
+      "anchors": [
+        "单人奖励",
+        "自动领取",
+        "比赛",
+        "最佳用时纪录"
+      ]
+    },
+    "reward": {
+      "anchors": [
+        "你获得了这些奖励",
+        "恭喜",
+        "下个免费商品包"
+      ]
+    }
+  },
+  "global_clicks": [
+    {
+      "anchors": [
+        "点击空白处关闭"
+      ],
+      "delay_ms": 3000,
+      "cooldown_ms": 5000
+    }
+  ],
+  "start_steps": [
+    {
+      "action": "click_any",
+      "anchors": [
+        "免费"
+      ],
+      "optional": true
+    },
+    {
+      "action": "click_any",
+      "anchors": [
+        "点击任意位置跳过"
+      ],
+      "optional": true
+    },
+    {
+      "action": "click_any",
+      "anchors": [
+        "继续"
+      ],
+      "optional": true
+    },
+    {
+      "action": "wait",
+      "wait_ms": 1200
+    },
+    {
+      "action": "click",
+      "anchor": "每日赛事",
+      "skip_if_pages": [
+        "daily_events",
+        "event_list"
+      ],
+      "expect": "daily_events"
+    },
+    {
+      "action": "click",
+      "anchor": "探索赛事",
+      "skip_if_page": "event_list",
+      "expect": "event_list"
+    }
+  ],
+  "loop": {
+    "page": "event_list",
+    "max_iterations": 60,
+    "next_key": "Right",
+    "back_key": "Left",
+    "return_to_start": true,
+    "steps": [
+      {
+        "action": "click_any",
+        "anchors": [
+          "进入"
+        ],
+        "optional": true,
+        "expect": "detail"
+      },
+      {
+        "action": "press",
+        "key": "Enter",
+        "expect": "detail",
+        "skip_if_page": "detail"
+      },
+      {
+        "action": "click_any",
+        "anchors": [
+          "自动领取",
+          "领取"
+        ],
+        "optional": true
+      },
+      {
+        "action": "wait",
+        "wait_ms": 1200
+      },
+      {
+        "action": "click_any",
+        "anchors": [
+          "点击任意位置跳过"
+        ],
+        "optional": true
+      },
+      {
+        "action": "wait",
+        "wait_ms": 800
+      },
+      {
+        "action": "click_any",
+        "anchors": [
+          "继续"
+        ],
+        "optional": true
+      },
+      {
+        "action": "wait",
+        "wait_ms": 800
+      },
+      {
+        "action": "click_any",
+        "anchors": [
+          "返回",
+          "返烟"
+        ],
+        "optional": true,
+        "wait_ms": 500
+      },
+      {
+        "action": "click_at",
+        "at_pct": [
+          0.92,
+          0.98
+        ],
+        "skip_if_page": "event_list",
+        "expect": "event_list",
+        "wait_ms": 500
+      }
+    ]
+  }
+}

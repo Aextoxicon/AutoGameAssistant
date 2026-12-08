@@ -32,6 +32,10 @@ public static class PageActionCompiler
         {
             errors.Add("close_pct 必须是 0~1 的两个坐标");
         }
+        if (plan.MaxConsecutiveFailures is < 0 or > 100)
+        {
+            errors.Add("max_consecutive_failures 必须在 0~100");
+        }
         if (plan.Pages.Count == 0) { errors.Add("pages 不能为空"); }
         foreach ((string id, PageActionPage page) in plan.Pages)
         {
@@ -49,6 +53,7 @@ public static class PageActionCompiler
         ValidateGlobalClicks(plan, errors);
         ValidateGlobalPixels(plan, errors);
         ValidateGlobalKeys(plan, errors);
+        ValidateLabelMap(plan, errors);
         if (plan.Loop is not null)
         {
             if (!plan.Pages.ContainsKey(plan.Loop.Page)) { errors.Add($"loop.page 不存在: {plan.Loop.Page}"); }
@@ -65,6 +70,18 @@ public static class PageActionCompiler
             ValidateSteps(plan.Loop.AdvanceSteps, plan.Pages, "loop.advance_steps", errors, false, false);
         }
         return errors.Count > 0 ? PageActionCompileResult.Fail(errors) : new PageActionCompileResult(true, plan, []);
+    }
+
+    private static void ValidateLabelMap(PageActionPlan plan, List<string> errors)
+    {
+        foreach ((string label, double[] pct) in plan.LabelMap)
+        {
+            if (string.IsNullOrWhiteSpace(label)) { errors.Add("label_map 存在空标签名"); }
+            if (pct is not { Length: 2 } || pct.Any(v => v is < 0 or > 1))
+            {
+                errors.Add($"label_map/{label} 必须是 0~1 的两个坐标");
+            }
+        }
     }
 
     private static void ValidateGlobalClicks(PageActionPlan plan, List<string> errors)
@@ -128,9 +145,15 @@ public static class PageActionCompiler
             }
             if (rule.MinRatio is < 0 or > 1) { errors.Add($"{at}.min_ratio 必须在 0~1"); }
             if (rule.CooldownMs is < 0 or > 600000) { errors.Add($"{at}.cooldown_ms 必须在 0~600000"); }
-            if (rule.AtPct is not { Length: 2 } || rule.AtPct.Any(v => v < 0 || v > 1))
+            if (!rule.Servo && (rule.AtPct is not { Length: 2 } || rule.AtPct.Any(v => v < 0 || v > 1)))
             {
                 errors.Add($"{at}.at_pct 必须是 0~1 的两个坐标");
+            }
+            if (rule.Servo)
+            {
+                if (rule.Gain < 0) { errors.Add($"{at}.gain 不能为负"); }
+                if (rule.DeadzonePct is < 0 or > 1) { errors.Add($"{at}.deadzone_pct 必须在 0~1"); }
+                if (rule.MaxDx is < 1 or > 2000) { errors.Add($"{at}.max_dx 必须在 1~2000"); }
             }
             foreach (string page in rule.ExcludePages)
             {
@@ -182,9 +205,17 @@ public static class PageActionCompiler
         {
             PageActionStep step = steps[i];
             string at = $"{path}[{i}]";
-            if (step.Action is not ("click" or "click_any" or "click_at" or "click_if" or "close" or "press" or "back" or "next" or "wait" or "stop_if" or "skip_iteration_if" or "drag" or "mouse_move" or "walk_to"))
+            if (step.Action is not ("click" or "click_any" or "click_at" or "click_if" or "close" or "press" or "back" or "next" or "wait" or "stop_if" or "skip_iteration_if" or "drag" or "mouse_move" or "walk_to" or "capture_label" or "click_label"))
             {
                 errors.Add($"{at}.action 不支持: {step.Action}");
+            }
+            if (step.Readout is not null)
+            {
+                if (step.ValueMin is null && step.ValueMax is null)
+                {
+                    errors.Add($"{at}.readout 需要 value_min 或 value_max");
+                }
+                if (step.Readout.Scale < 0) { errors.Add($"{at}.readout.scale 不能为负"); }
             }
             if (step.Action == "walk_to")
             {
@@ -237,6 +268,7 @@ public static class PageActionCompiler
                 errors.Add($"{at}.skip_iteration_if 只能放在 loop.steps");
             }
             if ((step.Action == "stop_if" || step.Action == "skip_iteration_if")
+                && step.Readout is null
                 && string.IsNullOrWhiteSpace(step.Anchor)
                 && (step.Anchors.Count == 0 || step.Anchors.Any(string.IsNullOrWhiteSpace)))
             {
@@ -373,8 +405,8 @@ public static class PageActionCompiler
             }
             if (step.IntervalMs > 0)
             {
-                if (step.Action is not ("press" or "next" or "click_at")) { errors.Add($"{at}.interval_ms 仅支持 press/next/click_at"); }
-                if (step.Expect is null && step.ExpectAny.Count == 0) { errors.Add($"{at}.interval_ms 需要配合 expect 或 expect_any"); }
+                if (step.Action is not ("press" or "next" or "click_at" or "capture_label")) { errors.Add($"{at}.interval_ms 仅支持 press/next/click_at/capture_label"); }
+                if (step.Action != "capture_label" && step.Expect is null && step.ExpectAny.Count == 0) { errors.Add($"{at}.interval_ms 需要配合 expect 或 expect_any"); }
             }
         }
     }

@@ -568,7 +568,7 @@ public static class Cli
     {
         Console.WriteLine("aga - AutoGameAssistant 启动入口");
         Console.WriteLine();
-        Console.WriteLine("  --init <slug>        从模板生成候选池(config/game.<slug>.json)，验证状态归零");
+        Console.WriteLine("  --init <slug>        从模板生成候选池(config/<slug>/game.json)，验证状态归零");
         Console.WriteLine("  --template <文件>    配合--init指定模板名，默认 template.json");
         Console.WriteLine("  --name <显示名>      配合--init设置游戏显示名，不给则用slug");
         Console.WriteLine("  --force              配合--init/--compile-ir覆盖已存在的文件");
@@ -606,7 +606,7 @@ public static class Cli
         Console.WriteLine("  --radius <n>         采样半径像素，默认20");
         Console.WriteLine("  --only-changed       配合--observe，画面无变化的帧只留tick与digest");
         Console.WriteLine("  --nominate <目标>    编译期端到端:模型薄提名→OCR补坐标→plan(JSON写到stdout)");
-        Console.WriteLine("                       给--game-id时以template为骨架直接产出 config/game.<id>.ir.json（首版,全Hypothesis）");
+        Console.WriteLine("                       给--game-id时以template为骨架直接产出 config/<id>/ir.json（首版,全Hypothesis）");
         Console.WriteLine("                       配合--config则把结果保守并入该配置,产出 .ir.json(已有元素/loop全保留)");
         Console.WriteLine("  --game-id <id>       配合--nominate指定游戏标识");
         Console.WriteLine("  --model-dir <目录>   模型目录(gguf+gbnf)，默认 models");
@@ -632,7 +632,7 @@ public static class Cli
         Console.WriteLine("  aga --recover-template config/game.example.ir.json   # IR→半通用模板候选");
         Console.WriteLine("  aga --config config/game.blank.ir.json --ticks 20 --loop start  # 跑Hypothesis产物");
         Console.WriteLine("  aga --observe \"<窗口标题>\" --config config/game.example.ir.json --ticks 30 --out build/observe.jsonl");
-        Console.WriteLine("  aga run-plan config/asphalt.season-series.plan.json");
+        Console.WriteLine("  aga run-plan config/asphalt/season-series.plan.json");
         Console.WriteLine("  aga --list");
         Console.WriteLine("  aga --list-windows");
         Console.WriteLine("  aga --capture");

@@ -37,7 +37,7 @@
 游戏窗口是高完整性级别，MCP 的 `aga_click` 会被 UIPI 拦截，跑 plan 必须提权。插件注册了 `aga_run_elevated` 工具，底层是 `elevated-run.ps1`：
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/dsh-aga-mcp/elevated-run.ps1 -Plan config/gfl2.daily-full.plan.json
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/dsh-aga-mcp/elevated-run.ps1 -Plan config/gfl2/daily-full.plan.json
 ```
 
 两段式设计：外层非提权脚本用 `Start-Process -Verb RunAs` 启动提权的 PowerShell runner，runner 自己把 `aga-runner.exe run-plan` 的输出和 RC 写进 `build/aga-elevated-*.txt`，外层再读回。原因是提权进程无法继承 DSH 的 stdio 句柄——所以 MCP 观察类工具保持非提权，只有跑 plan 这条路径提权，两者互不干扰。

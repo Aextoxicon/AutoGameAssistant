@@ -71,7 +71,9 @@ public static class ConfigInitializer
         string? configDir = Path.GetDirectoryName(templatePath);
         if (configDir is null) { return InitResult.Fail("无法确定模板目录"); }
 
-        string outputPath = Path.Combine(configDir, $"game.{slug}.json");
+        string gameDir = Path.Combine(configDir, slug);
+        Directory.CreateDirectory(gameDir);
+        string outputPath = Path.Combine(gameDir, "game.json");
         if (File.Exists(outputPath) && !force)
         {
             return InitResult.Fail($"已存在: {outputPath}（如需覆盖加 --force）");

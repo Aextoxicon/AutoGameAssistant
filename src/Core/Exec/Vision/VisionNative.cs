@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace AutoGameAssistant.Core.Exec.Vision;
 
-// OCV的HSV刻度: H取0~179，S与V取0~255
+// OCV的HSV刻度:H取0~179，S与V取0~255
 public sealed record HsvBand(
     double HMin, double HMax,
     double SMin, double SMax,

@@ -1,0 +1,765 @@
+{
+  "window": "Asphalt - v",
+  "pages": {
+    "league": {
+      "anchors": [
+        "做好准备",
+        "系列赛分数",
+        "里程碑",
+        "GOLD",
+        "LEAGUE"
+      ]
+    },
+    "multi_home": {
+      "anchors": [
+        "赛季系列赛",
+        "本地比赛",
+        "私人",
+        "分屏",
+        "每日赛事",
+        "多人游戏",
+        "退出游戏"
+      ]
+    },
+    "car_select": {
+      "anchors": [
+        "图纸",
+        "免费试驾",
+        "LAMBORGHINI",
+        "返回"
+      ]
+    },
+    "car_grid": {
+      "anchors": [
+        "青铜",
+        "图纸",
+        "返回"
+      ]
+    },
+    "car_detail": {
+      "anchors": [
+        "性能分",
+        "适用联赛",
+        "最大速度"
+      ]
+    },
+    "race": {
+      "anchors": [
+        "TOUCHDRIVE",
+        "路程",
+        "KM/H",
+        "排名"
+      ],
+      "identity_pct": [
+        0.05,
+        0.04,
+        0.25,
+        0.13
+      ]
+    },
+    "results": {
+      "anchors": [
+        "获胜者！",
+        "你的排名",
+        "继续"
+      ]
+    },
+    "rewards": {
+      "anchors": [
+        "比赛奖励",
+        "已完成比赛",
+        "观看广告",
+        "错失机会"
+      ]
+    },
+    "milestone": {
+      "anchors": [
+        "你获得了这些奖励",
+        "恭喜"
+      ]
+    }
+  },
+  "label_map": {
+    "BRONZE": [
+      0.54,
+      0.155
+    ],
+    "SILVER": [
+      0.58,
+      0.155
+    ],
+    "GOLD": [
+      0.63,
+      0.155
+    ],
+    "PLATINUM": [
+      0.67,
+      0.155
+    ],
+    "CHAMPIONSHIP": [
+      0.72,
+      0.155
+    ],
+    "青铜": [
+      0.54,
+      0.155
+    ],
+    "白银": [
+      0.58,
+      0.155
+    ],
+    "黄金": [
+      0.63,
+      0.155
+    ],
+    "铂金": [
+      0.67,
+      0.155
+    ],
+    "白金": [
+      0.67,
+      0.155
+    ],
+    "传奇": [
+      0.72,
+      0.155
+    ],
+    "冠军赛": [
+      0.72,
+      0.155
+    ],
+    "冠军": [
+      0.72,
+      0.155
+    ]
+  },
+  "global_keys": [
+    {
+      "anchors": [
+        "连接失败",
+        "无法连接",
+        "连接中断",
+        "网络错误",
+        "连接超时"
+      ],
+      "key": "Escape",
+      "cooldown_ms": 4000
+    }
+  ],
+  "global_clicks": [
+    {
+      "anchors": [
+        "明白了！"
+      ],
+      "region_pct": [
+        0.55,
+        0.7,
+        0.4,
+        0.25
+      ],
+      "cooldown_ms": 3000
+    },
+    {
+      "anchors": [
+        "等待"
+      ],
+      "region_pct": [
+        0.25,
+        0.55,
+        0.5,
+        0.25
+      ],
+      "cooldown_ms": 5000,
+      "exclude_pages": [
+        "race"
+      ]
+    },
+    {
+      "anchors": [
+        "继续",
+        "错失机会"
+      ],
+      "region_pct": [
+        0.7,
+        0.78,
+        0.3,
+        0.14
+      ],
+      "cooldown_ms": 2000
+    }
+  ],
+  "start_steps": [
+    {
+      "action": "click_at",
+      "at_pct": [
+        0.906,
+        0.964
+      ],
+      "optional": true,
+      "skip_if_pages": [
+        "league",
+        "multi_home"
+      ],
+      "wait_ms": 1500
+    },
+    {
+      "action": "click_at",
+      "at_pct": [
+        0.906,
+        0.964
+      ],
+      "optional": true,
+      "skip_if_pages": [
+        "league",
+        "multi_home"
+      ],
+      "wait_ms": 1500
+    },
+    {
+      "action": "click_at",
+      "at_pct": [
+        0.906,
+        0.964
+      ],
+      "optional": true,
+      "skip_if_pages": [
+        "league",
+        "multi_home"
+      ],
+      "wait_ms": 1500
+    },
+    {
+      "action": "click_at",
+      "at_pct": [
+        0.906,
+        0.964
+      ],
+      "optional": true,
+      "skip_if_pages": [
+        "league",
+        "multi_home"
+      ],
+      "wait_ms": 1500
+    },
+    {
+      "action": "click_at",
+      "at_pct": [
+        0.906,
+        0.964
+      ],
+      "optional": true,
+      "skip_if_pages": [
+        "league",
+        "multi_home"
+      ],
+      "wait_ms": 1500
+    },
+    {
+      "action": "click_any",
+      "anchors": [
+        "继续",
+        "错失机会"
+      ],
+      "optional": true,
+      "skip_if_pages": [
+        "league",
+        "multi_home"
+      ],
+      "wait_ms": 1200
+    },
+    {
+      "action": "wait",
+      "wait_ms": 500,
+      "expect_any": [
+        "league",
+        "multi_home"
+      ],
+      "timeout_ms": 15000,
+      "optional": true
+    },
+    {
+      "action": "click_any",
+      "anchors": [
+        "多人游戏"
+      ],
+      "optional": true,
+      "skip_if_pages": [
+        "league",
+        "car_grid",
+        "car_detail",
+        "car_select",
+        "race",
+        "results",
+        "rewards"
+      ],
+      "wait_ms": 2000
+    },
+    {
+      "action": "click_at",
+      "at_pct": [
+        0.16,
+        0.683
+      ],
+      "skip_if_pages": [
+        "league",
+        "car_grid",
+        "car_detail",
+        "car_select",
+        "race",
+        "results",
+        "rewards"
+      ],
+      "expect": "league",
+      "wait_ms": 2500,
+      "timeout_ms": 20000
+    }
+  ],
+  "loop": {
+    "page": "league",
+    "max_iterations": 25,
+    "return_to_start": true,
+    "steps": [
+      {
+        "action": "stop_if",
+        "anchors": [
+          "所有里程碑已完成",
+          "全部里程碑已完成",
+          "里程碑已全部完成",
+          "已达最高里程碑"
+        ]
+      },
+      {
+        "action": "click_any",
+        "anchors": [
+          "稍后领取",
+          "你获得了这些奖励",
+          "你的俱乐部达成了该里程碑",
+          "恭喜"
+        ],
+        "optional": true,
+        "wait_ms": 1800
+      },
+      {
+        "action": "click_any",
+        "anchors": [
+          "准备好",
+          "做好准备"
+        ],
+        "optional": true,
+        "wait_ms": 2500
+      },
+      {
+        "action": "wait",
+        "wait_ms": 300,
+        "expect_any": [
+          "car_grid",
+          "car_detail",
+          "car_select"
+        ],
+        "timeout_ms": 8000,
+        "optional": true
+      },
+      {
+        "action": "press",
+        "key": "Q",
+        "wait_ms": 1500
+      },
+      {
+        "action": "click_at",
+        "at_pct": [
+          0.67,
+          0.155
+        ],
+        "skip_if_pages": [
+          "car_detail",
+          "race",
+          "results",
+          "rewards"
+        ],
+        "wait_ms": 1800
+      },
+      {
+        "action": "click_at",
+        "at_pct": [
+          0.2,
+          0.42
+        ],
+        "skip_if_pages": [
+          "car_detail",
+          "race",
+          "results",
+          "rewards"
+        ],
+        "wait_ms": 2500
+      },
+      {
+        "action": "click_if",
+        "anchors": [
+          "获取图纸",
+          "获得该车辆的图纸以解锁",
+          "获取钥匙！",
+          "获取这辆车的钥匙以解锁",
+          "跳过"
+        ],
+        "at_pct": [
+          0.936,
+          0.467
+        ],
+        "wait_ms": 1600
+      },
+      {
+        "action": "click_if",
+        "anchors": [
+          "获取图纸",
+          "获得该车辆的图纸以解锁",
+          "获取钥匙！",
+          "获取这辆车的钥匙以解锁",
+          "跳过"
+        ],
+        "at_pct": [
+          0.936,
+          0.467
+        ],
+        "wait_ms": 1600
+      },
+      {
+        "action": "click_if",
+        "anchors": [
+          "获取图纸",
+          "获得该车辆的图纸以解锁",
+          "获取钥匙！",
+          "获取这辆车的钥匙以解锁",
+          "跳过",
+          "后补充"
+        ],
+        "at_pct": [
+          0.906,
+          0.964
+        ],
+        "wait_ms": 2500
+      },
+      {
+        "action": "wait",
+        "wait_ms": 800,
+        "optional": true
+      },
+      {
+        "action": "click_if",
+        "anchors": [
+          "返回"
+        ],
+        "at_pct": [
+          0.63,
+          0.155
+        ],
+        "skip_if_pages": [
+          "car_detail"
+        ],
+        "wait_ms": 1800
+      },
+      {
+        "action": "click_at",
+        "at_pct": [
+          0.2,
+          0.42
+        ],
+        "skip_if_pages": [
+          "car_detail",
+          "race",
+          "results",
+          "rewards"
+        ],
+        "wait_ms": 2500
+      },
+      {
+        "action": "click_if",
+        "anchors": [
+          "获取图纸",
+          "获得该车辆的图纸以解锁",
+          "获取钥匙！",
+          "获取这辆车的钥匙以解锁",
+          "跳过"
+        ],
+        "at_pct": [
+          0.936,
+          0.467
+        ],
+        "wait_ms": 1600
+      },
+      {
+        "action": "click_if",
+        "anchors": [
+          "获取图纸",
+          "获得该车辆的图纸以解锁",
+          "获取钥匙！",
+          "获取这辆车的钥匙以解锁",
+          "跳过"
+        ],
+        "at_pct": [
+          0.936,
+          0.467
+        ],
+        "wait_ms": 1600
+      },
+      {
+        "action": "click_if",
+        "anchors": [
+          "获取图纸",
+          "获得该车辆的图纸以解锁",
+          "获取钥匙！",
+          "获取这辆车的钥匙以解锁",
+          "跳过",
+          "后补充"
+        ],
+        "at_pct": [
+          0.906,
+          0.964
+        ],
+        "wait_ms": 2500
+      },
+      {
+        "action": "wait",
+        "wait_ms": 800,
+        "optional": true
+      },
+      {
+        "action": "click_if",
+        "anchors": [
+          "返回"
+        ],
+        "at_pct": [
+          0.58,
+          0.155
+        ],
+        "skip_if_pages": [
+          "car_detail"
+        ],
+        "wait_ms": 1800
+      },
+      {
+        "action": "click_at",
+        "at_pct": [
+          0.2,
+          0.42
+        ],
+        "skip_if_pages": [
+          "car_detail",
+          "race",
+          "results",
+          "rewards"
+        ],
+        "wait_ms": 2500
+      },
+      {
+        "action": "click_if",
+        "anchors": [
+          "获取图纸",
+          "获得该车辆的图纸以解锁",
+          "获取钥匙！",
+          "获取这辆车的钥匙以解锁",
+          "跳过"
+        ],
+        "at_pct": [
+          0.936,
+          0.467
+        ],
+        "wait_ms": 1600
+      },
+      {
+        "action": "click_if",
+        "anchors": [
+          "获取图纸",
+          "获得该车辆的图纸以解锁",
+          "获取钥匙！",
+          "获取这辆车的钥匙以解锁",
+          "跳过"
+        ],
+        "at_pct": [
+          0.936,
+          0.467
+        ],
+        "wait_ms": 1600
+      },
+      {
+        "action": "click_if",
+        "anchors": [
+          "获取图纸",
+          "获得该车辆的图纸以解锁",
+          "获取钥匙！",
+          "获取这辆车的钥匙以解锁",
+          "跳过",
+          "后补充"
+        ],
+        "at_pct": [
+          0.906,
+          0.964
+        ],
+        "wait_ms": 2500
+      },
+      {
+        "action": "wait",
+        "wait_ms": 800,
+        "optional": true
+      },
+      {
+        "action": "click_if",
+        "anchors": [
+          "返回"
+        ],
+        "at_pct": [
+          0.54,
+          0.155
+        ],
+        "skip_if_pages": [
+          "car_detail"
+        ],
+        "wait_ms": 1800
+      },
+      {
+        "action": "click_at",
+        "at_pct": [
+          0.2,
+          0.42
+        ],
+        "skip_if_pages": [
+          "car_detail",
+          "race",
+          "results",
+          "rewards"
+        ],
+        "wait_ms": 2500
+      },
+      {
+        "action": "click_if",
+        "anchors": [
+          "获取图纸",
+          "获得该车辆的图纸以解锁",
+          "获取钥匙！",
+          "获取这辆车的钥匙以解锁",
+          "跳过"
+        ],
+        "at_pct": [
+          0.936,
+          0.467
+        ],
+        "wait_ms": 1600
+      },
+      {
+        "action": "click_if",
+        "anchors": [
+          "获取图纸",
+          "获得该车辆的图纸以解锁",
+          "获取钥匙！",
+          "获取这辆车的钥匙以解锁",
+          "跳过"
+        ],
+        "at_pct": [
+          0.936,
+          0.467
+        ],
+        "wait_ms": 1600
+      },
+      {
+        "action": "click_any",
+        "anchors": [
+          "开始",
+          "阡始"
+        ],
+        "optional": true,
+        "wait_ms": 1000
+      },
+      {
+        "action": "wait",
+        "wait_ms": 1000,
+        "timeout_ms": 30000,
+        "expect": "race",
+        "skip_if_pages": [
+          "league",
+          "multi_home"
+        ],
+        "optional": true
+      },
+      {
+        "action": "press",
+        "key": "Space",
+        "double_press": true,
+        "press_gap_ms": 500,
+        "interval_ms": 600,
+        "timeout_ms": 240000,
+        "expect": "results",
+        "skip_if_pages": [
+          "league",
+          "multi_home"
+        ]
+      },
+      {
+        "action": "wait",
+        "wait_ms": 1800,
+        "skip_if_pages": [
+          "league",
+          "multi_home"
+        ]
+      },
+      {
+        "action": "wait",
+        "wait_ms": 1800,
+        "skip_if_pages": [
+          "league",
+          "multi_home"
+        ]
+      },
+      {
+        "action": "click_any",
+        "anchors": [
+          "返回"
+        ],
+        "optional": true,
+        "skip_if_pages": [
+          "league",
+          "multi_home"
+        ],
+        "wait_ms": 1500
+      },
+      {
+        "action": "click_any",
+        "anchors": [
+          "返回"
+        ],
+        "optional": true,
+        "skip_if_pages": [
+          "league",
+          "multi_home"
+        ],
+        "wait_ms": 1500
+      },
+      {
+        "action": "wait",
+        "wait_ms": 800,
+        "expect_any": [
+          "league",
+          "multi_home"
+        ],
+        "timeout_ms": 25000
+      },
+      {
+        "action": "click_at",
+        "at_pct": [
+          0.16,
+          0.683
+        ],
+        "skip_if_pages": [
+          "league",
+          "car_grid",
+          "car_detail",
+          "car_select",
+          "race",
+          "results",
+          "rewards"
+        ],
+        "expect": "league",
+        "wait_ms": 2500,
+        "timeout_ms": 20000
+      }
+    ]
+  }
+}

@@ -42,7 +42,7 @@ public class ConfigInitializerTests : IDisposable
         InitResult result = ConfigInitializer.Run(TemplatePath, "asphalt", "狂野飙车", false);
 
         Assert.True(result.Success, string.Join("; ", result.Errors));
-        Assert.Equal(Path.Combine(_root, "config", "game.asphalt.json"), result.Path);
+        Assert.Equal(Path.Combine(_root, "config", "asphalt", "game.json"), result.Path);
         LoadResult load = ConfigLoader.Load(result.Path);
         Assert.True(load.Success, string.Join("; ", load.Errors));
         Assert.Empty(ConfigValidator.Validate(load.Config!));
@@ -118,7 +118,7 @@ public class ConfigInitializerTests : IDisposable
 
         Assert.False(result.Success);
         Assert.NotEmpty(result.Errors);
-        Assert.False(File.Exists(Path.Combine(_root, "config", $"game.{slug}.json")));
+        Assert.False(File.Exists(Path.Combine(_root, "config", slug, "game.json")));
     }
 
     [Fact]

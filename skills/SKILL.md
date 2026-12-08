@@ -92,7 +92,7 @@ AGA 只暴露确定性工具，坐标永不跨 MCP：你只传窗口标题和锚
   - `click_at`/`press`/`next` 配 `interval_ms` + `expect`/`expect_any` 可循环点击/按键直到目标页出现；`click_if` 不支持 `interval_ms`。
   - 等待期间 `global_clicks`/`global_keys` 照常生效（如“全部跳过”可自动点掉）。
 - 全局条件反射：`global_clicks` 支持 `region_pct` 区域点击；`global_keys` 支持 `anchors`/`key`/`cooldown_ms`/`exclude_pages`/`region_pct`，用于连接失败、弹窗关闭等自动处置。
-- 返回：`iterations`、`stopped`、`items[{iteration,title,status}]`；失败时带 `error`。
+- 返回：`iterations`、`stopped`、`items[{iteration,title,status}]`；失败时带 `error`。`error` 末尾可选带 `@page:<id>`——只有失败帧识别到页面时才追加，识别不到就没有；用它判断失败发生在哪个页面，不要因为没有这截就当识别失败。
 - 适用：固定卡片列表扫描与每日赛事领奖；遇到稀缺资源奖励仍需先问用户。
 
 ## 三、探索循环（编译期主流程）
