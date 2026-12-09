@@ -44,8 +44,6 @@ public static class DependencyCatalog
             "Qwen3-0.6B Q4_K_M GGUF + action.gbnf 薄提名约束，exe 由 winget llama.cpp 提供并自动探测，ctx2048/ngl0 纯CPU，编译期短命子进程用完 kill"),
         new("vlm_gap", "tooling", "review", "vlm", "stub", false, "model_weights",
             "Qwen3-VL-2B-Instruct Q4_K_M + mmproj，gap_report.gbnf 约束 observation_only，按需拉起用完 kill"),
-        new("model_server", "core", "runtime", "process", "real", false, "optional_binary",
-            "LocalModelServer：spawn→health 轮询→generate→kill 编排外部模型进程（llama-server），运行期/编制期共用，AOT 不链入模型权重"),
         new("review_gate", "tooling", "build", "pure_code", "stub", false, "none",
             "提名经 validator 与文本回放才能晋升 verified，模型只有提名权"),
         new("fixture_calibration", "tooling", "build", "offline", "stub", false, "none",

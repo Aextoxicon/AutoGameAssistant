@@ -1,0 +1,8 @@
+{
+  "window": "异环  ",
+  "pages": { "dialog": { "anchors": ["黑羽", "鉴定师", "ESC"] } },
+  "start_steps": [
+    // 持续循环:优先匹配选项UI按F选第一个,否则匹配白色▼箭头点击;连续24拍无命中才判定对话结束
+    { "action": "click_template", "template_path": "config/nte/dialog-arrow.gray", "template_size": [20, 20], "template_min_score": 0.7, "template_roi": [800, 950, 1100, 1070], "times": 200, "template_miss_limit": 24, "interval_ms": 400, "option_template_path": "config/nte/dialog-option.gray", "option_template_size": [150, 72], "option_template_roi": [1270, 680, 1920, 860], "option_min_score": 0.75, "option_key": "F" }
+  ]
+}

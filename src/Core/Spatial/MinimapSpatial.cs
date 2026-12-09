@@ -19,6 +19,9 @@ public sealed record SpatialReading(
     double? TargetX = null,
     double? TargetY = null);
 
+// 地面分类带:名字用于blocked_by,blocked=false只标注不挡路
+public sealed record GroundBand(string Name, HsvBand Band, bool Blocked);
+
 public sealed record SpatialOptions(
     int X0 = 30,
     int Y0 = 30,
@@ -31,10 +34,20 @@ public sealed record SpatialOptions(
     int ArrowMaxPixels = 400,
     int ArrowMaxBox = 32,
     double? PreferredTargetX = null,
-    double? PreferredTargetY = null)
+    double? PreferredTargetY = null,
+    int MarkerX0 = 150,
+    int MarkerY0 = 350,
+    int MarkerX1 = 1500,
+    int MarkerY1 = 950)
 {
     public HsvBand ArrowBand { get; init; } = HsvBand.Cream;
     public HsvBand TargetBand { get; init; } = HsvBand.Cyan;
+    public byte[]? MarkerTemplate { get; init; }
+    public int MarkerTemplateW { get; init; } = 34;
+    public int MarkerTemplateH { get; init; } = 34;
+    public double MarkerMinScore { get; init; } = 0.6;
+    public IReadOnlyList<GroundBand> GroundBands { get; init; } = [];
+    public bool UseMarker { get; init; }
 }
 
 // 纯像素计算，不含IO，坐标沿用整帧像素，ROI由SpatialOptions给出
@@ -69,20 +82,71 @@ public static class MinimapSpatial
         return new SpatialReading(heading, bearing, err, along, lateral, clearance, blockedBy, openDir, openClear, targetX, targetY);
     }
 
-    // 误差大先转，只有植被这种确定障碍算挡，圆形地图外的黑边不可判
+    // 误差大先转，障碍由配置的blocked带判定，无配置时退回内置植被
     public static string Decide(SpatialReading reading, SpatialOptions options)
     {
         if (reading.Err is { } err && Math.Abs(err) > options.TolDeg) { return "turn"; }
         if (reading.Bearing is null) { return "turn_to_open"; }
         double need = reading.AlongPx > 0 ? Math.Max(8, reading.AlongPx * 0.6) : 8;
-        bool blocked = reading.BlockedBy == "veg" && reading.ClearancePx < need;
+        bool blocked = IsBlocked(reading.BlockedBy, options) && reading.ClearancePx < need;
         return blocked ? "turn_to_open" : "walk";
+    }
+
+    private static bool IsBlocked(string label, SpatialOptions options)
+    {
+        foreach (GroundBand band in options.GroundBands)
+        {
+            if (band.Blocked && string.Equals(band.Name, label, StringComparison.Ordinal)) { return true; }
+        }
+        // 无配置时沿用内置植被判据，保证未配spatial的plan行为不变
+        return options.GroundBands.Count == 0 && label == "veg";
     }
 
     public static int TurnDx(double errDeg, double gainDegPerPx)
     {
         double gain = gainDegPerPx == 0 ? 0.10 : gainDegPerPx;
         return (int)Math.Round(Math.Clamp(errDeg / gain, -2000, 2000));
+    }
+
+    // 九宫格转向:目标在左列转视角向左，右列向右，中列下格整个人掉头，中列上两格直走
+    public static string GridTurn(double tx, double ty, int x0, int y0, int x1, int y1)
+    {
+        double wx = (x1 - x0) / 3.0, wy = (y1 - y0) / 3.0;
+        int col = tx < x0 + wx ? 0 : tx >= x0 + 2 * wx ? 2 : 1;
+        int row = ty < y0 + wy ? 0 : ty >= y0 + 2 * wy ? 2 : 1;
+        if (col == 0) { return "turn_left"; }
+        if (col == 2) { return "turn_right"; }
+        return row == 2 ? "uturn" : "ahead";
+    }
+
+    // 不依赖箭头朝向，只按青圈目标位置出读数，供walk_to在箭头无法识别时走九宫格模式
+    public static SpatialReading? MeasureGrid(RoiFrame frame, SpatialOptions o)
+    {
+        if (!TryCentroidCyan(frame, o, out double cx, out double cy)) { return null; }
+        return new SpatialReading(0, null, null, 0, null, o.MaxRayPx, "grid", 0, 0, cx, cy);
+    }
+
+    // 主画面目标标记模式:模板匹配灰度双环标记，供屏幕九宫格转向
+    public static SpatialReading? MeasureMarker(RoiFrame frame, SpatialOptions o)
+    {
+        if (o.MarkerTemplate is null) { return null; }
+        if (!VisionNative.Match(frame.Bgra, frame.Width, frame.Height, frame.Stride,
+            o.MarkerTemplate, o.MarkerTemplateW, o.MarkerTemplateH,
+            o.MarkerX0, o.MarkerY0, o.MarkerX1 - o.MarkerX0, o.MarkerY1 - o.MarkerY0,
+            o.MarkerMinScore, out double cx, out double cy, out double score)) { return null; }
+        // 模板匹配假阳性多:验证环上多点为浅青白（R/G/B都高且B>=R），排除场景蓝环与光晕
+        int ix = (int)Math.Round(cx), iy = (int)Math.Round(cy), ring = o.MarkerTemplateW / 2 - 2;
+        int hit = 0;
+        for (int a = 0; a < 12; a++)
+        {
+            double rad = a * Math.PI / 6;
+            (byte r, byte g, byte b) = Px(frame,
+                ix + (int)Math.Round(ring * Math.Cos(rad)),
+                iy + (int)Math.Round(ring * Math.Sin(rad)));
+            if (r > 150 && g > 190 && b > 190 && b >= r - 10) { hit++; }
+        }
+        if (hit < 4) { return null; }
+        return new SpatialReading(0, null, null, 0, null, (int)Math.Round(score * 1000), "marker", 0, 0, cx, cy);
     }
 
     private static (int ax, int ay, double heading)? FindArrow(RoiFrame frame, SpatialOptions o)
@@ -185,11 +249,47 @@ public static class MinimapSpatial
         {
             int x = (int)Math.Round(ax + sx * t), y = (int)Math.Round(ay + sy * t);
             if (x < o.X0 || x >= o.X1 || y < o.Y0 || y >= o.Y1) { return (t, "edge"); }
-            if (IsVeg(frame, x, y)) { return (t, "veg"); }
-            if (!IsRoad(frame, x, y) && Luma(frame, x, y) < 40) { return (t, "void"); }
+
+            (byte r, byte g, byte b) = Px(frame, x, y);
+            if (o.GroundBands.Count > 0)
+            {
+                (double h, double s, double v) = RgbToHsv(r, g, b);
+                foreach (GroundBand band in o.GroundBands)
+                {
+                    if (InBand(h, s, v, band.Band)) { return (t, band.Name); }
+                }
+                continue;
+            }
+            if (g > r + 12 && g > b + 12 && g > 45) { return (t, "veg"); }
+            double lum = (r + g + b) / 3.0;
+            bool road = lum is >= 55 and <= 135 && Math.Abs(r - g) < 28 && Math.Abs(g - b) < 34;
+            if (!road && lum < 40) { return (t, "void"); }
         }
         return (o.MaxRayPx, "clear");
     }
+
+    // RGB字节转OCV刻度HSV:H取0~179,S与V取0~255
+    private static (double h, double s, double v) RgbToHsv(byte r, byte g, byte b)
+    {
+        double rf = r / 255.0, gf = g / 255.0, bf = b / 255.0;
+        double max = Math.Max(rf, Math.Max(gf, bf));
+        double min = Math.Min(rf, Math.Min(gf, bf));
+        double d = max - min;
+        double h = 0;
+        if (d > 0)
+        {
+            if (max == rf) { h = 60 * (((gf - bf) / d) % 6); }
+            else if (max == gf) { h = 60 * ((bf - rf) / d + 2); }
+            else { h = 60 * ((rf - gf) / d + 4); }
+        }
+        if (h < 0) { h += 360; }
+        return (h / 2, d <= 0 ? 0 : d / max * 255, max * 255);
+    }
+
+    private static bool InBand(double h, double s, double v, HsvBand band) =>
+        h >= band.HMin && h <= band.HMax &&
+        s >= band.SMin && s <= band.SMax &&
+        v >= band.VMin && v <= band.VMax;
 
     private static (double dirDeg, int clearance) FindOpenDirection(
         RoiFrame frame, SpatialOptions o, int ax, int ay, double heading)
@@ -209,25 +309,6 @@ public static class MinimapSpatial
         int offset = y * frame.Stride + x * 4;
         ReadOnlySpan<byte> span = frame.Bgra.Span;
         return (span[offset + 2], span[offset + 1], span[offset]);
-    }
-
-    private static double Luma(RoiFrame frame, int x, int y)
-    {
-        (byte r, byte g, byte b) = Px(frame, x, y);
-        return (r + g + b) / 3.0;
-    }
-
-    private static bool IsRoad(RoiFrame frame, int x, int y)
-    {
-        (byte r, byte g, byte b) = Px(frame, x, y);
-        double lum = (r + g + b) / 3.0;
-        return lum is >= 55 and <= 135 && Math.Abs(r - g) < 28 && Math.Abs(g - b) < 34;
-    }
-
-    private static bool IsVeg(RoiFrame frame, int x, int y)
-    {
-        (byte r, byte g, byte b) = Px(frame, x, y);
-        return g > r + 12 && g > b + 12 && g > 45;
     }
 
     // CLI的--spatial与MCP的aga_spatial共用同一份结果序列化

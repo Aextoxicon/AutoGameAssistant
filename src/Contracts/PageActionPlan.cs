@@ -24,12 +24,22 @@ public sealed class PlanSpatialOptions
     public int[]? Roi { get; set; }
     public PlanHsvBand? ArrowBand { get; set; }
     public PlanHsvBand? TargetBand { get; set; }
+    // 主画面目标标记:模板匹配灰度图，roi限定搜索区避开小地图与头像
+    public string? MarkerTemplate { get; set; }
+    public int[]? MarkerTemplateSize { get; set; }
+    public double MarkerMinScore { get; set; } = 0.6;
+    public int[]? MarkerRoi { get; set; }
+    // 地面分类带:射线命中blocked的带记为障碍并绕行，名字进blocked_by
+    public List<PlanGroundBand> GroundBands { get; set; } = [];
 }
 
 public sealed record PlanHsvBand(
     double HMin, double HMax,
     double SMin, double SMax,
     double VMin, double VMax);
+
+public sealed record PlanGroundBand(
+    string Name, PlanHsvBand Band, bool Blocked);
 
 public sealed class GlobalKeyRule
 {
@@ -96,7 +106,6 @@ public sealed class PageActionStep
     public string? Key { get; set; }
     public int Times { get; set; } = 1;
     public bool DoublePress { get; set; }
-    // 默认80ms
     public int PressGapMs { get; set; } = 80;
     // 按住时长，0表示点按
     public int HoldMs { get; set; }
@@ -130,6 +139,18 @@ public sealed class PageActionStep
     public double? ValueMax { get; set; }
     // 数字所在区域pct[x,y,w,h]，限定参与抽数的行，空则全屏扫
     public double[]? ReadoutRoi { get; set; }
+    // click_template:灰度模板匹配到图标后点击其中心
+    public string? TemplatePath { get; set; }
+    public int[]? TemplateSize { get; set; }
+    public double TemplateMinScore { get; set; } = 0.7;
+    public int[]? TemplateRoi { get; set; }
+    public int TemplateMissLimit { get; set; } = 6;
+    // click_template选项分支:匹配到选项UI就按OptionKey选第一个，优先于主模板
+    public string? OptionTemplatePath { get; set; }
+    public int[]? OptionTemplateSize { get; set; }
+    public int[]? OptionTemplateRoi { get; set; }
+    public double OptionMinScore { get; set; } = 0.7;
+    public string OptionKey { get; set; } = "F";
 
     // walk_to按小地图闭环走位:转向与前进交替，直到接近目标或停滞
     public double NavGain { get; set; } = 0.10;

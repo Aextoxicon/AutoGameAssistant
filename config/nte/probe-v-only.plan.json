@@ -1,0 +1,7 @@
+{
+  "window": "异环  ",
+  "pages": { "gameplay": { "anchors": ["按下进行追踪", "继续寻找黑羽", "ESC"] } },
+  "start_steps": [
+    { "action": "press", "key": "V", "wait_ms": 1500 }
+  ]
+}

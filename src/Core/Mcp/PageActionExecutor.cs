@@ -186,8 +186,22 @@ public sealed class PageActionExecutor
         return true;
     }
 
-    private static HsvBand? ToBand(PlanHsvBand? band) =>
+    internal static HsvBand? ToBand(PlanHsvBand? band) =>
         band is null ? null : new HsvBand(band.HMin, band.HMax, band.SMin, band.SMax, band.VMin, band.VMax);
+
+    internal static IReadOnlyList<GroundBand> ToGroundBands(IReadOnlyList<PlanGroundBand>? bands)
+    {
+        if (bands is null || bands.Count == 0) { return []; }
+        var result = new List<GroundBand>(bands.Count);
+        foreach (PlanGroundBand g in bands)
+        {
+            if (string.IsNullOrWhiteSpace(g.Name) || g.Band is null) { continue; }
+            result.Add(new GroundBand(g.Name,
+                new HsvBand(g.Band.HMin, g.Band.HMax, g.Band.SMin, g.Band.SMax, g.Band.VMin, g.Band.VMax),
+                g.Blocked));
+        }
+        return result;
+    }
 
     // 小地图闭环走位:每拍只抓帧算朝向与目标方位，转够就前进，接近或停滞即结束
     private static bool WalkTo(
@@ -200,16 +214,34 @@ public sealed class PageActionExecutor
         error = "";
         PlanSpatialOptions? spatial = plan.Spatial;
         int[]? roi = spatial?.Roi is { Length: 4 } r ? r : null;
+        int[]? markerRoi = spatial?.MarkerRoi is { Length: 4 } mr ? mr : null;
+        int[]? mts = spatial?.MarkerTemplateSize is { Length: 2 } s ? s : null;
+        string? markerPath = spatial?.MarkerTemplate;
+        byte[]? template = null;
+        if (!string.IsNullOrWhiteSpace(markerPath) && File.Exists(markerPath))
+        {
+            template = File.ReadAllBytes(markerPath);
+        }
         var options = new SpatialOptions(
             X0: roi?[0] ?? 30,
             Y0: roi?[1] ?? 30,
             X1: roi?[2] ?? 250,
             Y1: roi?[3] ?? 250,
             GainDegPerPx: step.NavGain != 0 ? step.NavGain : 0.10,
-            TolDeg: step.NavTol > 0 ? step.NavTol : 12)
+            TolDeg: step.NavTol > 0 ? step.NavTol : 12,
+            MarkerX0: markerRoi?[0] ?? 150,
+            MarkerY0: markerRoi?[1] ?? 350,
+            MarkerX1: markerRoi?[2] ?? 1500,
+            MarkerY1: markerRoi?[3] ?? 950)
         {
             ArrowBand = ToBand(spatial?.ArrowBand) ?? HsvBand.Cream,
-            TargetBand = ToBand(spatial?.TargetBand) ?? HsvBand.Cyan
+            TargetBand = ToBand(spatial?.TargetBand) ?? HsvBand.Cyan,
+            MarkerTemplate = template,
+            MarkerTemplateW = mts?[0] ?? 34,
+            MarkerTemplateH = mts?[1] ?? 34,
+            MarkerMinScore = spatial?.MarkerMinScore > 0 ? spatial.MarkerMinScore : 0.6,
+            GroundBands = ToGroundBands(spatial?.GroundBands),
+            UseMarker = template is not null
         };
         int maxTicks = Math.Clamp(step.NavTicks > 0 ? step.NavTicks : 120, 1, 3000);
         int holdMs = Math.Clamp(step.NavHoldMs > 0 ? step.NavHoldMs : 800, 50, 5000);
@@ -242,6 +274,7 @@ public sealed class PageActionExecutor
         double bestAlong = double.MaxValue;
         int stall = 0;
         int turnStreak = 0;
+        int deadTurns = 0;
         double? prevHeading = null;
         int prevDx = 0;
         var trace = new List<string>();
@@ -254,16 +287,55 @@ public sealed class PageActionExecutor
                 return false;
             }
 
-            SpatialReading? reading = MinimapSpatial.Measure(frame, options);
+            SpatialReading? reading = options.UseMarker ? MinimapSpatial.MeasureMarker(frame, options) : null;
+            bool markerMode = reading is not null;
+            bool gridMode = false;
+            if (reading is null && !options.UseMarker)
+            {
+                reading = MinimapSpatial.MeasureGrid(frame, options);
+                gridMode = reading is not null;
+            }
+            // marker模式这一拍没看到标记（按V刷新时标记会闪一拍），跳过不动作，等下一拍
+            if (reading is null && options.UseMarker)
+            {
+                Thread.Sleep(gapMs);
+                continue;
+            }
             if (reading is null)
             {
-                error = "小地图箭头未识别";
+                reading = MinimapSpatial.Measure(frame, options);
+            }
+            if (reading is null)
+            {
+                error = "主画面标记/小地图箭头与目标标记均未识别";
                 return false;
             }
             double rawHeading = reading.Heading;
+            double gridX = reading.TargetX ?? 0, gridY = reading.TargetY ?? 0;
+            int gx0 = markerMode ? 0 : options.X0, gy0 = markerMode ? 0 : options.Y0;
+            int gx1 = markerMode ? frame.Width : options.X1, gy1 = markerMode ? frame.Height : options.Y1;
+            double gdx = gridX - (gx0 + gx1) / 2.0;
+            double gdy = gridY - (gy0 + gy1) / 2.0;
+            double gridDist = Math.Sqrt(gdx * gdx + gdy * gdy);
+            bool gridActive = markerMode || gridMode;
+            string gridCell = gridActive
+                ? MinimapSpatial.GridTurn(gridX, gridY, gx0, gy0, gx1, gy1)
+                : "";
+
+            // 转向后视角读数纹丝不动=输入被吞或箭头识别锁死，连续多拍直接报错别烧完maxTicks
+            // marker模式按屏幕标记闭环，不读heading，此检测不适用
+            if (!markerMode)
+            {
+                deadTurns = DeadTurnNext(deadTurns, prevDx, prevHeading, rawHeading);
+                if (deadTurns >= DeadTurnLimit)
+                {
+                    error = $"转向无效: 连续{DeadTurnLimit}拍移动(dx={prevDx})视角无响应(h={rawHeading:0})，检查窗口焦点/UIPI/灵敏度 | {string.Join("; ", trace[^6..])}";
+                    return false;
+                }
+            }
 
             // 上一拍转视角的实际响应比一次性标定可靠，逐拍校正增益的符号与大小
-            if (step.NavAutoGain && prevDx != 0 && Math.Abs(prevDx) >= 30 && prevHeading is { } ph)
+            if (!gridActive && step.NavAutoGain && prevDx != 0 && Math.Abs(prevDx) >= 30 && prevHeading is { } ph)
             {
                 double observed = WrapDeg(rawHeading - ph) / prevDx;
                 if (Math.Abs(observed) >= 0.02 && Math.Abs(observed) <= 1.0)
@@ -273,7 +345,15 @@ public sealed class PageActionExecutor
             }
 
             // 目标点就在正前方身边时才算到达，侧后方不算
-            if (reading.Bearing is not null
+            if (gridActive)
+            {
+                if (gridCell == "ahead" && gridDist <= arrivePx)
+                {
+                    error = "";
+                    return true;
+                }
+            }
+            else if (reading.Bearing is not null
                 && reading.AlongPx >= 0
                 && reading.AlongPx <= arrivePx
                 && Math.Abs(reading.LateralPx ?? 0) <= arrivePx * 2)
@@ -282,11 +362,30 @@ public sealed class PageActionExecutor
                 return true;
             }
 
-            string action = MinimapSpatial.Decide(reading, options);
-            // 转了好几拍还对不齐就直接走，靠停滞检测兜底，避免原地打转
-            if (action != "walk" && turnStreak >= 8) { action = "walk"; }
-
+            string action;
             int dx = 0;
+            if (gridActive)
+            {
+                if (gridCell == "ahead")
+                {
+                    action = "walk";
+                }
+                else
+                {
+                    double deg = gridCell == "uturn" ? 175 : 30;
+                    dx = Math.Clamp(
+                        MinimapSpatial.TurnDx(gridCell == "turn_left" ? -deg : deg, options.GainDegPerPx),
+                        -1200, 1200);
+                    action = gridCell;
+                }
+            }
+            else
+            {
+                action = MinimapSpatial.Decide(reading, options);
+                // 转了好几拍还对不齐就直接走，靠停滞检测兜底，避免原地打转
+                if (action != "walk" && turnStreak >= 8) { action = "walk"; }
+            }
+
             if (action == "walk")
             {
                 turnStreak = 0;
@@ -294,8 +393,11 @@ public sealed class PageActionExecutor
             }
             else
             {
-                double turnSource = action == "turn_to_open" ? reading.OpenDirDeg : reading.Err ?? 0;
-                dx = Math.Clamp(MinimapSpatial.TurnDx(turnSource, options.GainDegPerPx), -100, 100);
+                if (!gridActive)
+                {
+                    double turnSource = action == "turn_to_open" ? reading.OpenDirDeg : reading.Err ?? 0;
+                    dx = Math.Clamp(MinimapSpatial.TurnDx(turnSource, options.GainDegPerPx), -100, 100);
+                }
                 if (dx == 0)
                 {
                     action = "walk";
@@ -305,12 +407,17 @@ public sealed class PageActionExecutor
                 else
                 {
                     turnStreak++;
+                    // 转视角前按V刷新追踪标记，V重复按安全
+                    if (!McpTools.PressKey(hwnd, "V", null, injector, 1, out error)) { return false; }
                     if (!McpTools.MouseMove(hwnd, dx, 0, injector, out error)) { return false; }
                     // 转视角后游戏需要时间渲染，抓早了拿到旧帧会反复误判
                     Thread.Sleep(turnSettleMs);
+                    // 转完视角的固定操作:先短按W再点中键触发游戏导航，顺序不可换
+                    if (!McpTools.PressKey(hwnd, key, null, injector, 1, out error, 100)) { return false; }
+                    if (!McpTools.PressKey(hwnd, "MButton", null, injector, 1, out error)) { return false; }
                 }
             }
-            trace.Add($"t{tick}:{action} g={options.GainDegPerPx:0.000} h={reading.Heading:0} b={reading.Bearing?.ToString("0") ?? "-"} e={reading.Err?.ToString("0") ?? "-"} dx={dx} along={reading.AlongPx:0} lat={reading.LateralPx?.ToString("0") ?? "-"} bk={reading.BlockedBy} tgt={reading.TargetX?.ToString("0") ?? "-"},{reading.TargetY?.ToString("0") ?? "-"}");
+            trace.Add($"t{tick}:{action} g={options.GainDegPerPx:0.000} h={reading.Heading:0} b={reading.Bearing?.ToString("0") ?? "-"} e={reading.Err?.ToString("0") ?? "-"} dx={dx} along={reading.AlongPx:0} lat={reading.LateralPx?.ToString("0") ?? "-"} grid={gridCell} bk={reading.BlockedBy} sc={reading.ClearancePx} tgt={reading.TargetX?.ToString("0") ?? "-"},{reading.TargetY?.ToString("0") ?? "-"}");
             if (reading.TargetX is { } tx && reading.TargetY is { } ty)
             {
                 options = options with { PreferredTargetX = tx, PreferredTargetY = ty };
@@ -319,7 +426,19 @@ public sealed class PageActionExecutor
             prevDx = dx;
 
             // 转向不改变along，只在实际前进的拍子上判停滞
-            if (action == "walk" && reading.Bearing is not null)
+            if (action == "walk" && gridActive)
+            {
+                if (gridDist < bestAlong - 2)
+                {
+                    bestAlong = gridDist;
+                    stall = 0;
+                }
+                else
+                {
+                    stall++;
+                }
+            }
+            else if (action == "walk" && reading.Bearing is not null)
             {
                 if (reading.AlongPx < bestAlong - 2)
                 {
@@ -358,6 +477,19 @@ public sealed class PageActionExecutor
         double r = (a + 180) % 360;
         if (r < 0) { r += 360; }
         return r - 180;
+    }
+
+    // 转向后heading变化不足0.5°算无响应，连击到阈值前每拍由调用方累加
+    internal const int DeadTurnLimit = 5;
+
+    internal static int DeadTurnNext(int deadTurns, int prevDx, double? prevHeading, double rawHeading)
+    {
+        if (prevDx != 0 && Math.Abs(prevDx) >= 30 && prevHeading is { } ph
+            && Math.Abs(WrapDeg(rawHeading - ph)) < 0.5)
+        {
+            return deadTurns + 1;
+        }
+        return 0;
     }
 
     internal static string FailureTag(string? page) => page is null ? "@no_page" : $"@page:{page}";
@@ -409,6 +541,84 @@ public sealed class PageActionExecutor
         return best;
     }
 
+    // 模板匹配点击:抓帧匹配到图标就点其中心，配了选项模板则优先匹配并按OptionKey选第一个
+    private static bool ClickTemplate(
+        PageActionPlan plan, PageActionStep step, IntPtr hwnd, IKeyInjector injector, out string error)
+    {
+        error = "";
+        string? path = step.TemplatePath;
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        {
+            error = $"模板文件不存在: {path}";
+            return false;
+        }
+        byte[] template = File.ReadAllBytes(path);
+        int[]? size = step.TemplateSize is { Length: 2 } t ? t : null;
+        int tw = size?[0] ?? 20, th = size?[1] ?? 20;
+        if (template.Length < tw * th) { error = "模板数据不足"; return false; }
+        int[]? roi = step.TemplateRoi is { Length: 4 } r ? r : [0, 0, 1920, 1080];
+        double minScore = step.TemplateMinScore > 0 ? step.TemplateMinScore : 0.7;
+
+        byte[]? optTpl = null;
+        int ow = 0, oh = 0;
+        int[]? optRoi = null;
+        double optScore = 0.7;
+        if (!string.IsNullOrWhiteSpace(step.OptionTemplatePath) && File.Exists(step.OptionTemplatePath))
+        {
+            optTpl = File.ReadAllBytes(step.OptionTemplatePath);
+            int[]? osz = step.OptionTemplateSize is { Length: 2 } s ? s : null;
+            ow = osz?[0] ?? 20; oh = osz?[1] ?? 20;
+            if (optTpl.Length >= ow * oh)
+            {
+                optRoi = step.OptionTemplateRoi is { Length: 4 } o ? o : [0, 0, 1920, 1080];
+                optScore = step.OptionMinScore > 0 ? step.OptionMinScore : 0.7;
+            }
+            else { optTpl = null; }
+        }
+        string optKey = string.IsNullOrWhiteSpace(step.OptionKey) ? "F" : step.OptionKey;
+
+        int maxClicks = step.Times > 0 ? step.Times : 30;
+        int gap = Math.Clamp(step.IntervalMs > 0 ? step.IntervalMs : 300, 1, 10000);
+        int missLimit = step.TemplateMissLimit > 0 ? step.TemplateMissLimit : 6;
+        int missStreak = 0;
+
+        for (int i = 0; i < maxClicks && missStreak < missLimit; i++)
+        {
+            RoiFrame frame = McpTools.CaptureFrame(plan.Window);
+            if (frame.Bgra.Length == 0) { error = "抓帧失败"; return false; }
+            if (optTpl is not null && optRoi is not null)
+            {
+                bool optHit = VisionNative.Match(frame.Bgra, frame.Width, frame.Height, frame.Stride,
+                    optTpl, ow, oh, optRoi[0], optRoi[1], optRoi[2] - optRoi[0], optRoi[3] - optRoi[1], optScore,
+                    out _, out _, out _);
+                if (optHit)
+                {
+                    missStreak = 0;
+                    if (!McpTools.PressKey(hwnd, optKey, null, injector, 1, out error)) { return false; }
+                    Thread.Sleep(gap);
+                    continue;
+                }
+            }
+            bool hit = VisionNative.Match(frame.Bgra, frame.Width, frame.Height, frame.Stride,
+                template, tw, th, roi[0], roi[1], roi[2] - roi[0], roi[3] - roi[1], minScore,
+                out double cx, out double cy, out _);
+            if (!hit)
+            {
+                missStreak++;
+                Thread.Sleep(gap);
+                continue;
+            }
+            missStreak = 0;
+            double pctX = cx / frame.Width, pctY = cy / frame.Height;
+            if (!McpTools.ClickAt(hwnd, pctX, pctY, new Win32FocusProbe(), injector, out _, out _, out error))
+            {
+                return false;
+            }
+            Thread.Sleep(gap);
+        }
+        return true;
+    }
+
     private static bool PressTimes(
         IntPtr hwnd,
         string key,
@@ -452,7 +662,7 @@ public sealed class PageActionExecutor
                 if (page is not null && (page == step.SkipIfPage || step.SkipIfPages.Contains(page))) { return PageStepStatus.Continue; }
             }
         }
-        if (step.Action is "click" or "click_any" or "click_at" or "click_if" or "close" or "press" or "next" or "back" or "drag" or "mouse_move" or "click_label"
+        if (step.Action is "click" or "click_any" or "click_at" or "click_if" or "close" or "press" or "next" or "back" or "drag" or "mouse_move" or "click_label" or "click_template"
             && !EnsureForeground(hwnd, out error))
         {
             return PageStepStatus.Failed;
@@ -590,6 +800,13 @@ public sealed class PageActionExecutor
         else if (step.Action == "walk_to")
         {
             if (!WalkTo(plan, step, hwnd, injector, out error))
+            {
+                return PageStepStatus.Failed;
+            }
+        }
+        else if (step.Action == "click_template")
+        {
+            if (!ClickTemplate(plan, step, hwnd, injector, out error))
             {
                 return PageStepStatus.Failed;
             }

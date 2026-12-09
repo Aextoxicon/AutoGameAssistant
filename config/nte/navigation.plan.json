@@ -9,7 +9,11 @@
   "spatial": {
     "roi": [30, 30, 250, 250],
     "arrow_band": { "h_min": 15, "h_max": 35, "s_min": 60, "s_max": 160, "v_min": 220, "v_max": 255 },
-    "target_band": { "h_min": 80, "h_max": 105, "s_min": 90, "s_max": 255, "v_min": 140, "v_max": 255 }
+    "target_band": { "h_min": 80, "h_max": 105, "s_min": 90, "s_max": 255, "v_min": 140, "v_max": 255 },
+    // 地面障碍带:用--spatial抓真机帧标定颜色后填入,blocked=true命中即绕行,name进blocked_by
+    // 例:{ "name":"water", "band":{"h_min":105,"h_max":135,"s_min":120,"s_max":255,"v_min":80,"v_max":255}, "blocked":true }
+    // 未标定时留空,退回内置植被判据,不会误判
+    "ground_bands": []
   },
   "start_steps": [
     { "action": "wait", "wait_ms": 500 }

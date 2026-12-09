@@ -47,6 +47,9 @@ public sealed record CliOptions(
     // --check-plan只做plan编译校验，不执行
     public string? CheckPlanPath { get; init; }
 
+    // --reflect循环监督走位:只读小地图报停滞/偏航/到达，不接管方向
+    public string? ReflectPlanPath { get; init; }
+
     // 编译产物全Hypothesis时用它跑
     public string? LoopId { get; init; }
 
@@ -72,21 +75,6 @@ public sealed record CliOptions(
     public double SpatialTol { get; init; } = 12;
 
     // -i交互式问答，默认关闭保持命令行可复现
-    public bool Interactive { get; init; }
-
-    // 目标描述→模型薄提名→OCR补坐标→plan
-    public string? NominateGoal { get; init; }
-    public string? NominateGame { get; init; }
-    public string? ModelDir { get; init; }
-    public int ModelPort { get; init; } = 18081;
-    public string? NominateWindow { get; init; }
-
-    // 分阶段录制，每步让小模型只答动作与行号
-    public string? RecordGoal { get; init; }
-
-    // 录制时每一步要抓的窗口
-    public string? RecordWindow { get; init; }
-
     // 输出提示词+配置+屏幕OCR，供整段丢给网页模型
     public bool AskPrompt { get; init; }
 
@@ -140,18 +128,9 @@ public static class CliFlags
     public const string At = "--at";
     public const string Radius = "--radius";
     public const string Arm = "--arm";
-    public const string ShortInteractive = "-i";
-    public const string Interactive = "--interactive";
     public const string Out = "--out";
     public const string Snapshot = "--snapshot";
     public const string OnlyChanged = "--only-changed";
-    public const string Nominate = "--nominate";
-    public const string GameId = "--game-id";
-    public const string ModelDir = "--model-dir";
-    public const string Port = "--port";
-    public const string NominateWindow = "--nominate-window";
-    public const string Record = "--record";
-    public const string RecordWindow = "--record-window";
     public const string Ask = "--ask";
     public const string Mcp = "--mcp";
     public const string RecoverTemplate = "--recover-template";
@@ -166,6 +145,7 @@ public static class CliFlags
     public const string ListWindows = "--list-windows";
     public const string Check = "--check";
     public const string CheckPlan = "--check-plan";
+    public const string Reflect = "--reflect";
     public const string ShortHelp = "-h";
     public const string Help = "--help";
 }
@@ -182,6 +162,7 @@ public static class Cli
         bool list = false;
         bool check = false;
         string? checkPlanPath = null;
+        string? reflectPlanPath = null;
         bool help = false;
         bool deps = false;
         string? captureWindow = null;
@@ -211,16 +192,8 @@ public static class Cli
         string? pickAt = null;
         int pickRadius = 20;
         bool arm = false;
-        bool interactive = false;
         bool mcp = false;
         bool hasCompile = false;
-        string? nominateGoal = null;
-        string? nominateGame = null;
-        string? modelDir = null;
-        int modelPort = 18081;
-        string? nominateWindow = null;
-        string? recordGoal = null;
-        string? recordWindow = null;
         bool askPrompt = false;
         string? recoverTemplate = null;
         string? runPlanPath = null;
@@ -334,10 +307,6 @@ public static class Cli
                 case CliFlags.Arm:
                     arm = true;
                     break;
-                case CliFlags.ShortInteractive:
-                case CliFlags.Interactive:
-                    interactive = true;
-                    break;
                 case CliFlags.Mcp:
                     mcp = true;
                     break;
@@ -349,28 +318,6 @@ public static class Cli
                     break;
                 case CliFlags.OnlyChanged:
                     onlyChanged = true;
-                    break;
-                case CliFlags.Nominate when i + 1 < args.Length:
-                    nominateGoal = args[++i];
-                    break;
-                case CliFlags.GameId when i + 1 < args.Length:
-                    nominateGame = args[++i];
-                    break;
-                case CliFlags.ModelDir when i + 1 < args.Length:
-                    modelDir = args[++i];
-                    break;
-                case CliFlags.Port when i + 1 < args.Length && int.TryParse(args[i + 1], out int parsedPort):
-                    modelPort = parsedPort;
-                    i++;
-                    break;
-                case CliFlags.NominateWindow when i + 1 < args.Length:
-                    nominateWindow = args[++i];
-                    break;
-                case CliFlags.Record when i + 1 < args.Length:
-                    recordGoal = args[++i];
-                    break;
-                case CliFlags.RecordWindow when i + 1 < args.Length:
-                    recordWindow = args[++i];
                     break;
                 case CliFlags.Ask:
                     askPrompt = true;
@@ -407,6 +354,13 @@ public static class Cli
                 case CliFlags.CheckPlan:
                     Console.Error.WriteLine("缺少 plan 文件: --check-plan <path>");
                     checkPlanPath = "";
+                    break;
+                case CliFlags.Reflect when i + 1 < args.Length:
+                    reflectPlanPath = args[++i];
+                    break;
+                case CliFlags.Reflect:
+                    Console.Error.WriteLine("缺少 plan 文件: --reflect <plan.json>");
+                    reflectPlanPath = "";
                     break;
                 case CliFlags.RunPlan when i == 0:
                     runPlanCommand = true;
@@ -457,22 +411,15 @@ public static class Cli
             EpisodeWindow = episodeWindow,
             LoopId = loopId,
             CheckPlanPath = checkPlanPath,
+            ReflectPlanPath = reflectPlanPath,
             PickPath = pickPath,
             SpatialFramePath = spatialPath,
             SpatialWindowTitle = spatialWindow,
             PickAt = pickAt,
             PickRadius = pickRadius,
             Arm = arm,
-            Interactive = interactive,
             Mcp = mcp,
-            NominateGoal = nominateGoal,
-            NominateGame = nominateGame,
-            ModelDir = modelDir,
-            ModelPort = modelPort,
-            NominateWindow = nominateWindow,
             AskPrompt = askPrompt,
-            RecordGoal = recordGoal,
-            RecordWindow = recordWindow,
             RecoverTemplate = recoverTemplate,
             RunPlanPath = runPlanPath,
             SupervisePlanPath = supervisePlanPath,
@@ -618,24 +565,15 @@ public static class Cli
         Console.WriteLine("  --at <x,y>           采样中心像素坐标，不给则采样整帧");
         Console.WriteLine("  --radius <n>         采样半径像素，默认20");
         Console.WriteLine("  --only-changed       配合--observe，画面无变化的帧只留tick与digest");
-        Console.WriteLine("  --nominate <目标>    编译期端到端:模型薄提名→OCR补坐标→plan(JSON写到stdout)");
-        Console.WriteLine("                       给--game-id时以template为骨架直接产出 config/<id>/ir.json（首版,全Hypothesis）");
-        Console.WriteLine("                       配合--config则把结果保守并入该配置,产出 .ir.json(已有元素/loop全保留)");
-        Console.WriteLine("  --game-id <id>       配合--nominate指定游戏标识");
-        Console.WriteLine("  --model-dir <目录>   模型目录(gguf+gbnf)，默认 models");
-        Console.WriteLine("  --port <n>           模型server端口，默认18081");
-        Console.WriteLine("  --nominate-window <标题> 配合--nominate,给定时抓该窗口OCR补坐标,不给则锚点全进Unresolved");
-        Console.WriteLine("  --record <目标>     分阶段录制:每步抓帧→小模型只答按哪个键/点第几行→攒成IR");
-        Console.WriteLine("  --record-window <标题> 配合--record,每一步抓这个窗口的当前画面");
         Console.WriteLine("  --ask                配合--config/--window:输出提示词+配置+屏幕OCR,整段丢给网页模型出plan");
         Console.WriteLine("  --mcp                stdio上跑MCP server,暴露observe/click/press给外部harness");
         Console.WriteLine("  run-plan <plan.json> 执行结构化扫描plan,逐卡OCR检查锚点并输出JSON结果");
         Console.WriteLine("  --check-plan <path>  纯离线校验plan合法性,返回全部错误与lint警告,不执行");
+        Console.WriteLine("  --reflect <plan.json> 循环监督走位:读小地图报停滞/偏航/到达/丢失,不接管方向,Ctrl+C退出");
         Console.WriteLine("  --supervise-plan <plan.json> 配 --job-dir 后台守护该plan,失败写 needs_help");
         Console.WriteLine("  --max-items <n>      配 --supervise-plan,累计完成条目达到n就收尾退出");
         Console.WriteLine("  --until <时间>       配 --supervise-plan,到该时间收尾退出,ISO或本地时间字符串");
         Console.WriteLine("  --list-windows       列出当前可见窗口标题(hwnd)");
-        Console.WriteLine("  -i, --interactive    向导:先选一次性提名或逐步录制,默认关闭;其余命令直接用flags");
         Console.WriteLine("  --help               显示本帮助");
         Console.WriteLine();
         Console.WriteLine("示例:");

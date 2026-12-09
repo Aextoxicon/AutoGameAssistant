@@ -4,6 +4,7 @@ using AutoGameAssistant.Core.Exec.Capture;
 using AutoGameAssistant.Core.Exec.Input;
 using AutoGameAssistant.Core.Exec.Ocr;
 using AutoGameAssistant.Core.Exec.Pixel;
+using AutoGameAssistant.Core.Exec.Vision;
 using AutoGameAssistant.Core.Mcp;
 using AutoGameAssistant.Core.Model;
 using AutoGameAssistant.Core.Runtime;
@@ -24,11 +25,6 @@ public static class Bootstrap
         {
             Cli.PrintHelp();
             return 0;
-        }
-
-        if (options.Interactive)
-        {
-            return InteractiveShell.Run();
         }
 
         if (options.Mcp)
@@ -54,6 +50,11 @@ public static class Bootstrap
         if (options.CheckPlanPath is not null)
         {
             return CheckPlan(options.CheckPlanPath);
+        }
+
+        if (options.ReflectPlanPath is not null)
+        {
+            return RunReflect(options.ReflectPlanPath);
         }
 
         // native日志跟随trace开关，进程级设置一次，早于任何wgc_create
@@ -144,21 +145,6 @@ public static class Bootstrap
         if (options.CaptureWindow is not null)
         {
             return RunCaptureSmoke(options.CaptureWindow, options.Ticks);
-        }
-
-        if (options.NominateGoal is not null)
-        {
-            return RunNominate(
-                options.NominateGoal, options.NominateGame, options.ModelDir,
-                options.ModelPort, options.NominateWindow, options.Lang,
-                options.ConfigPath, options.Force);
-        }
-
-        if (options.RecordGoal is not null)
-        {
-            return RunRecord(
-                options.RecordGoal, options.RecordWindow ?? "", options.NominateGame,
-                options.ModelDir, options.ModelPort, options.Lang, options.Force);
         }
 
         if (string.IsNullOrWhiteSpace(options.ConfigPath))
@@ -780,367 +766,6 @@ public static class Bootstrap
 
     // 每步抓一帧→小模型只答按哪个键/点第几行→攒成IR
     // 模型每步只做一次选择，不碰流程规划，跨屏由人推进游戏
-    private static int RunRecord(
-        string goal, string window, string? gameId, string? modelDir, int port, string? lang, bool force)
-    {
-        if (TextInput.IsDirective(goal))
-        {
-            TextInput.TryResolve(goal, Directory.GetCurrentDirectory(), out string resolved, out string error);
-            if (error.Length > 0)
-            {
-                Console.Error.WriteLine(error);
-                return 64;
-            }
-
-            goal = TextInput.ToSingleLine(resolved);
-        }
-
-        switch (TextInput.Judge(goal))
-        {
-            case LongTextVerdict.Transcript:
-                Console.Error.WriteLine("目标疑似整段终端/日志内容，不是有效目标：请复制目标那句话，或写进txt用 @文件名");
-                return 64;
-            case LongTextVerdict.Garbled:
-                Console.Error.WriteLine("目标里大量问号，像是终端编码坏了：请用 @clip 或把目标存成txt用@文件名");
-                return 64;
-            case LongTextVerdict.TooLong:
-                Console.Error.WriteLine("警告：目标过长，单步决策用不上这么多描述");
-                break;
-        }
-
-        if (string.IsNullOrWhiteSpace(window))
-        {
-            Console.Error.WriteLine("--record 需要 --window <标题>：每一步都要抓当前画面");
-            return 64;
-        }
-
-        if (string.IsNullOrWhiteSpace(gameId))
-        {
-            Console.Error.WriteLine("--record 需要 --game-id <slug>：录制产物落 config/<slug>/ir.json");
-            return 64;
-        }
-
-        string template = ConfigInitializer.FindTemplate(AppContext.BaseDirectory);
-        if (template.Length == 0)
-        {
-            Console.Error.WriteLine("找不到 config/template.json");
-            return 70;
-        }
-
-        LoadResult load = ConfigLoader.Load(template);
-        if (!load.Success || load.Config is null)
-        {
-            Cli.PrintErrors(load.Errors);
-            return 65;
-        }
-
-        List<string> verbs = [.. load.Config.Action.Verbs.Select(x => x.Id)];
-        if (verbs.Count == 0)
-        {
-            Console.Error.WriteLine("模板里没有动作集，模型无从选择");
-            return 70;
-        }
-
-        string dir = modelDir ?? "models";
-        string modelPath = Path.GetFullPath(Path.Combine(dir, "qwen3-0.6b-q4_k_m.gguf"));
-        if (!File.Exists(modelPath))
-        {
-            Console.Error.WriteLine($"模型文件不存在: {modelPath}");
-            return 70;
-        }
-
-        // grammar随每次请求下发（行号按本帧枚举），服务端不需要grammar文件
-        ModelServerSpec spec = ModelServerSpec.ForLlamaServer(
-            port, modelPath, maxTokens: StepClient.MaxTokens,
-            exePath: LlamaServerLocator.Resolve(), contextSize: 2048, gpuLayers: 0);
-
-        List<RecordedStep> steps = [];
-        try
-        {
-            using var server = LocalModelServer.Spawn(spec);
-            Cli.PrintStage(1, $"model    ready={server.IsReady} exe={Path.GetFileName(spec.ExePath)}");
-            var client = new StepClient(server);
-
-            while (true)
-            {
-                (int w, int h, List<OcrLine> lines) = ReadWindowForNomination(window, lang);
-                if (lines.Count == 0)
-                {
-                    Console.Error.WriteLine("画面没读到文字：确认窗口未最小化/未被遮挡");
-                    if (!AskContinue("回车重抓, q结束")) { break; }
-                    continue;
-                }
-
-                Console.WriteLine($"当前画面 {lines.Count} 行:");
-                for (int i = 0; i < lines.Count; i++)
-                {
-                    Console.WriteLine($"  {i + 1}. {lines[i].Text}\tpct={FormatPct(lines[i].Box, w, h)}");
-                }
-
-                StepResult? result = null;
-                for (int attempt = 0; attempt < 3 && result?.Choice is null; attempt++)
-                {
-                    result = client.Ask(
-                        goal,
-                        [.. lines.Select(x => TextNormalizer.CollapseCjkSpaces(x.Text))],
-                        verbs);
-                    if (result.Choice is null)
-                    {
-                        Console.Error.WriteLine($"模型没给出可用动作: {result.Error}");
-                    }
-                }
-
-                if (result?.Choice is null)
-                {
-                    if (!AskContinue("回车重问, q结束")) { break; }
-                    continue;
-                }
-
-                StepChoice choice = result.Choice;
-                OcrLine? hit = choice.AnchorText.Length == 0
-                    ? null
-                    : lines.FirstOrDefault(
-                        l => TextNormalizer.CollapseCjkSpaces(l.Text).Trim() == choice.AnchorText);
-                string label = hit?.Text ?? "只按键不点";
-                Console.WriteLine($"模型建议: {choice.Verb} → {label}");
-
-                InteractiveShell.FlushInput();
-                Console.Write("回车接受, r重问, s结束录制, e跳过这步: ");
-                string action = (Console.ReadLine() ?? "").Trim().ToLowerInvariant();
-                if (action is "s" or "quit") { break; }
-                if (action is "e" or "r") { continue; }
-
-                if (hit is not null)
-                {
-                    OcrLine hitLine = hit.Value;
-                    steps.Add(new RecordedStep(choice.Verb, choice.AnchorText, hitLine.Text, PctOf(hitLine.Box, w, h)));
-                }
-                else
-                {
-                    steps.Add(new RecordedStep(choice.Verb, "", "", []));
-                }
-
-                Console.WriteLine($"已录 {steps.Count} 步：把游戏推进到下一屏后回车");
-                InteractiveShell.FlushInput();
-                if (Console.ReadLine() is null) { break; }
-            }
-        }
-        catch (Exception e) when (e is ModelServerException or IOException or System.ComponentModel.Win32Exception)
-        {
-            Console.Error.WriteLine($"模型server启动失败: {e.Message}");
-            Console.Error.WriteLine("安装: winget install ggml.llamacpp,或用 --model-dir 指定模型目录");
-            return 71;
-        }
-
-        if (steps.Count == 0)
-        {
-            Console.Error.WriteLine("没录到任何步骤，未产出IR");
-            return 75;
-        }
-
-        Console.WriteLine($"录制完成 {steps.Count} 步:");
-        for (int i = 0; i < steps.Count; i++)
-        {
-            RecordedStep step = steps[i];
-            Console.WriteLine($"  {i + 1}. {step.Verb} → {(step.AnchorText.Length > 0 ? step.Label : "只按键")}");
-        }
-
-        return BuildFirstIr(gameId, StepRecorder.BuildPlan(steps), force);
-    }
-
-    private static bool AskContinue(string prompt)
-    {
-        InteractiveShell.FlushInput();
-        Console.Write(prompt + ": ");
-        string answer = (Console.ReadLine() ?? "q").Trim().ToLowerInvariant();
-        return answer is not ("q" or "quit");
-    }
-
-    private static double[] PctOf(OcrBox box, int w, int h) => box.ToPct(w, h);
-
-    // 一句目标→模型薄提名→OCR补坐标→plan，模型用完即杀
-    // 给--config时把plan保守并入该配置，产物落.ir.json
-    private static int RunNominate(
-        string goal, string? gameId, string? modelDir, int port, string? window, string? lang,
-        string? baseConfig, bool force)
-    {
-        if (TextInput.IsDirective(goal))
-        {
-            TextInput.TryResolve(goal, Directory.GetCurrentDirectory(), out string resolved, out string error);
-            if (error.Length > 0)
-            {
-                Console.Error.WriteLine(error);
-                return 64;
-            }
-
-            goal = TextInput.ToSingleLine(resolved);
-        }
-
-        switch (TextInput.Judge(goal))
-        {
-            case LongTextVerdict.Transcript:
-                Console.Error.WriteLine("目标疑似终端回放，不是有效目标：请复制目标那句话，或写进txt用 @文件名");
-                return 64;
-            case LongTextVerdict.Garbled:
-                Console.Error.WriteLine("目标里大量问号，像是终端编码坏了：请用 @clip 或写进txt用 @文件名");
-                return 64;
-            case LongTextVerdict.TooLong:
-                Console.Error.WriteLine("警告：目标过长，模型很难匹配到画面锚点");
-                break;
-        }
-
-        if (string.IsNullOrWhiteSpace(window))
-        {
-            Console.Error.WriteLine("提示：未指定 --nominate-window，抓不到画面文字，锚点会全部进 Unresolved");
-        }
-
-        string dir = modelDir ?? "models";
-        string modelPath = Path.GetFullPath(Path.Combine(dir, "qwen3-0.6b-q4_k_m.gguf"));
-        string grammar = Path.GetFullPath(Path.Combine(dir, "action.gbnf"));
-        if (!File.Exists(modelPath))
-        {
-            Console.Error.WriteLine($"模型文件不存在: {modelPath}");
-            return 70;
-        }
-        if (!File.Exists(grammar))
-        {
-            Console.Error.WriteLine($"GBNF不存在: {grammar}");
-            return 70;
-        }
-
-        List<string> screenTexts = [];
-        List<OcrLine> ocrLines = [];
-        int frameW = 0;
-        int frameH = 0;
-        if (!string.IsNullOrWhiteSpace(window))
-        {
-            (frameW, frameH, ocrLines) = ReadWindowForNomination(window, lang);
-            foreach (OcrLine line in ocrLines) { screenTexts.Add(line.Text); }
-        }
-
-        ModelServerSpec spec = ModelServerSpec.ForLlamaServer(
-            port, modelPath, maxTokens: 512, grammar: grammar,
-            exePath: LlamaServerLocator.Resolve(), contextSize: 2048, gpuLayers: 0);
-
-        NominationResult result;
-        try
-        {
-            using var server = LocalModelServer.Spawn(spec);
-            Cli.PrintStage(1, $"model    ready={server.IsReady} exe={Path.GetFileName(spec.ExePath)}");
-            var client = new NominationClient(server);
-            result = client.NominateAsync(goal, gameId ?? "", screenTexts).GetAwaiter().GetResult();
-        }
-        catch (Exception e) when (e is ModelServerException or IOException or System.ComponentModel.Win32Exception)
-        {
-            Console.Error.WriteLine($"模型server启动失败: {e.Message}");
-            Console.Error.WriteLine("安装: winget install ggml.llamacpp,或用 --model-dir 指定模型目录");
-            return 71;
-        }
-
-        if (result.Draft is null)
-        {
-            Console.Error.WriteLine($"薄提名失败: {result.Error}");
-            // 压缩连续空白，避免模型退化出的成片换行淹没终端
-            string raw = string.Join(' ',
-                result.RawText.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-            Console.Error.WriteLine($"原始输出({result.RawText.Length}字符): {(raw.Length > 600 ? raw[..600] + "..." : raw)}");
-            return 72;
-        }
-
-        NominationTranslation translation = NominationTranslator.Translate(
-            result.Draft, ocrLines, frameW, frameH);
-        if (translation.Plan.AddElements.Count == 0)
-        {
-            Console.Error.WriteLine(ocrLines.Count == 0
-                ? "画面没有读到任何文字：确认窗口未最小化/未被遮挡，或换 --nominate-window"
-                : $"画面读到 {ocrLines.Count} 行文字，但提名锚点都没匹配上：目标里的词可能不在当前画面");
-        }
-
-        string planJson = JsonSerializer.Serialize(translation.Plan, AgaJsonContext.Default.CompilePlan);
-
-        Console.WriteLine("薄提名与翻译结果:");
-        Console.WriteLine($"  goal         {result.Draft.Goal}");
-        Console.WriteLine($"  game_id      {result.Draft.GameId}");
-        Console.WriteLine($"  steps        {result.Draft.Steps.Count}");
-        Console.WriteLine($"  add_rois     {translation.Plan.AddRois.Count}");
-        Console.WriteLine($"  add_elements {translation.Plan.AddElements.Count}");
-        Console.WriteLine($"  add_loops    {translation.Plan.AddLoops.Count}");
-        Console.WriteLine($"  unresolved   {translation.Unresolved.Count}");
-        Console.WriteLine("plan:");
-        Console.WriteLine(planJson);
-        if (translation.Unresolved.Count > 0)
-        {
-            Console.WriteLine("unresolved(画面上没匹配到,需打回重提或真跑验):");
-            foreach (UnresolvedAnchor u in translation.Unresolved)
-            {
-                Console.WriteLine($"  {u.Order}. {u.Name} [{u.Confidence}] {u.AnchorText}");
-            }
-        }
-
-        if (!string.IsNullOrWhiteSpace(baseConfig))
-        {
-            return MergeIntoBase(baseConfig, translation.Plan, force);
-        }
-
-        // 提名是静态的（只读一帧，不点游戏），有游戏标识就直接落首版IR
-        if (!string.IsNullOrWhiteSpace(gameId))
-        {
-            return BuildFirstIr(gameId, translation.Plan, force);
-        }
-
-        return 0;
-    }
-
-    // 以template.json为骨架，把提名产物直接编译成首版IR，全部Hypothesis待真跑验证
-    private static int BuildFirstIr(string slug, CompilePlan plan, bool force)
-    {
-        if (!ConfigInitializer.IsValidSlug(slug))
-        {
-            Console.Error.WriteLine("游戏标识只允许小写字母、数字、下划线、连字符，且不能以连字符开头");
-            return 73;
-        }
-
-        if (plan.AddElements.Count == 0 && plan.AddLoops.Count == 0)
-        {
-            Console.Error.WriteLine("没有命中任何锚点，无法产出首版IR：给 --nominate-window 抓一帧OCR，或用 --config 并入已有配置");
-            return 75;
-        }
-
-        string template = ConfigInitializer.FindTemplate(AppContext.BaseDirectory);
-        if (template.Length == 0)
-        {
-            Console.Error.WriteLine("找不到 config/template.json");
-            return 70;
-        }
-
-        LoadResult load = ConfigLoader.Load(template);
-        if (!load.Success || load.Config is null)
-        {
-            Cli.PrintErrors(load.Errors);
-            return 65;
-        }
-
-        GameConfig config = load.Config;
-        ApplyGameMeta(config, slug);
-        CompilePlan merged = PlanMerger.Merge(plan, config);
-        string gameDir = Path.Combine(Path.GetDirectoryName(template)!, slug);
-        Directory.CreateDirectory(gameDir);
-        string output = Path.Combine(gameDir, "ir.json");
-        CompileResult result = IrCompiler.Compile(config, IrCompiler.FromPlan(merged), output, force);
-        if (!result.Success)
-        {
-            Cli.PrintErrors(result.Errors);
-            return 76;
-        }
-
-        GameConfig ir = result.Config!;
-        Console.WriteLine($"已生成首版IR → {result.Path}");
-        Console.WriteLine($"元素={ir.SemanticTable.Count} 哨兵={ir.CoordinateTable.Sentinels.Count} "
-            + $"ROI={ir.CoordinateTable.Rois.Count} loop={ir.Loop.Count}（顺序: {string.Join("→", merged.Loops)}）");
-        Console.WriteLine("全部为Hypothesis，需 --window 真跑并 replay match 才晋升");
-        return 0;
-    }
-
     internal static void ApplyGameMeta(GameConfig config, string slug)
     {
         string gameId = $"urn:autogame:game:{slug}";
@@ -1150,55 +775,6 @@ public static class Bootstrap
     }
 
     // 已有元素/loop全保留，新项避让重名，锚点相同的复用已有元素
-    private static int MergeIntoBase(string baseConfig, CompilePlan plan, bool force)
-    {
-        string baseFile = ResolveSource(baseConfig);
-        if (baseFile.Length == 0)
-        {
-            Console.Error.WriteLine($"找不到基线配置: {baseConfig}");
-            return 74;
-        }
-
-        LoadResult load = ConfigLoader.Load(baseFile);
-        if (!load.Success || load.Config is null)
-        {
-            Cli.PrintErrors(load.Errors);
-            return 65;
-        }
-
-        PlanMerger.DropReplacedLoops(load.Config, plan);
-        CompilePlan merged = PlanMerger.Merge(plan, load.Config);
-        if (merged.Loops.Count == 0)
-        {
-            Console.Error.WriteLine("本次没有命中任何锚点（未给 --nominate-window 或画面不含锚点文字），基线也没有可用 loop，无法生成IR");
-            Console.Error.WriteLine("请给 --nominate-window 指定游戏窗口抓一帧OCR，或改用已有元素/loop的配置作基线");
-            return 75;
-        }
-
-        CompileResult result = IrCompiler.Compile(
-            load.Config, IrCompiler.FromPlan(merged), IrOutputPath(baseFile), force);
-        if (!result.Success)
-        {
-            Cli.PrintErrors(result.Errors);
-            return 76;
-        }
-
-        GameConfig config = result.Config!;
-        Console.WriteLine($"已并入基线配置 → {result.Path}");
-        Console.WriteLine($"元素={config.SemanticTable.Count} 哨兵={config.CoordinateTable.Sentinels.Count} "
-            + $"ROI={config.CoordinateTable.Rois.Count} loop={config.Loop.Count}（顺序: {string.Join("→", merged.Loops)}）");
-        return 0;
-    }
-
-    private static string IrOutputPath(string source)
-    {
-        string name = Path.GetFileName(source);
-        if (name.EndsWith(".ir.json", StringComparison.OrdinalIgnoreCase)) { return source; }
-        return Path.Combine(
-            Path.GetDirectoryName(source)!, Path.GetFileNameWithoutExtension(name) + ".ir.json");
-    }
-
-    // 抓一帧OCR供提名补坐标，失败返回空表让上层走Unresolved
     private static (int W, int H, List<OcrLine> Lines) ReadWindowForNomination(string title, string? lang)
     {
         IntPtr hwnd = WindowFinder.FindByTitleSubstring(title);
@@ -1294,6 +870,62 @@ public static class Bootstrap
         }
         foreach (string e in result.Errors) { Console.Error.WriteLine(e); }
         return 65;
+    }
+
+    // 循环监督走位:只读小地图报状态，不接管方向，Ctrl+C退出
+    private static int RunReflect(string path)
+    {
+        if (!File.Exists(path))
+        {
+            Console.Error.WriteLine($"plan 文件不存在: {path}");
+            return 66;
+        }
+        PageActionCompileResult compiled = PageActionCompiler.Compile(File.ReadAllText(path));
+        if (!compiled.Success || compiled.Plan is not { } plan)
+        {
+            foreach (string e in compiled.Errors) { Console.Error.WriteLine(e); }
+            return 65;
+        }
+        PlanSpatialOptions? spatial = plan.Spatial;
+        int[]? roi = spatial?.Roi is { Length: 4 } r ? r : null;
+        var options = new SpatialOptions(
+            X0: roi?[0] ?? 30,
+            Y0: roi?[1] ?? 30,
+            X1: roi?[2] ?? 250,
+            Y1: roi?[3] ?? 250)
+        {
+            ArrowBand = PageActionExecutor.ToBand(spatial?.ArrowBand) ?? HsvBand.Cream,
+            TargetBand = PageActionExecutor.ToBand(spatial?.TargetBand) ?? HsvBand.Cyan
+        };
+        IntPtr hwnd = WindowFinder.FindByTitleSubstring(plan.Window);
+        if (hwnd == IntPtr.Zero)
+        {
+            Console.Error.WriteLine($"未找到可见窗口(标题含 '{plan.Window}')");
+            return 67;
+        }
+        Console.WriteLine($"监督走位中: {plan.Window} roi=[{options.X0},{options.Y0},{options.X1},{options.Y1}] Ctrl+C退出");
+        var reflector = new SpatialReflector();
+        string lastStatus = "ok";
+        int heartbeat = 0;
+        while (true)
+        {
+            Thread.Sleep(200);
+            RoiFrame frame = McpTools.CaptureFrame(plan.Window);
+            SpatialReading? reading = frame.Bgra.Length == 0 ? null : MinimapSpatial.Measure(frame, options);
+            ReflectVerdict verdict = reflector.Update(reading);
+            heartbeat++;
+            if (verdict.Status != lastStatus)
+            {
+                Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] {verdict.Status}: {verdict.Message}");
+                Console.Beep();
+                lastStatus = verdict.Status;
+                heartbeat = 0;
+            }
+            else if (heartbeat % 50 == 0)
+            {
+                Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] {verdict.Status}: {verdict.Message}");
+            }
+        }
     }
 
     // 抓指定窗口一帧并做OCR，输出文本行与包围盒

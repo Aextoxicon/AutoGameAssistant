@@ -1,0 +1,8 @@
+{
+  "window": "异环  ",
+  "pages": { "gameplay": { "anchors": ["继续寻找黑羽", "ESC"] } },
+  "start_steps": [
+    { "action": "press", "key": "V", "wait_ms": 800 },
+    { "action": "mouse_move", "dx": 300, "wait_ms": 1200 }
+  ]
+}

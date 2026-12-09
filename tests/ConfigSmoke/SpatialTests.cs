@@ -1,4 +1,6 @@
 using AutoGameAssistant.Core.Exec.Capture;
+using AutoGameAssistant.Core.Exec.Vision;
+using AutoGameAssistant.Core.Mcp;
 using AutoGameAssistant.Core.Spatial;
 
 namespace AutoGameAssistant.Tests;
@@ -223,5 +225,180 @@ public class SpatialTests
         Assert.Equal(300, MinimapSpatial.TurnDx(30, 0.10));
         Assert.Equal(-90, MinimapSpatial.TurnDx(-9, 0.10));
         Assert.Equal(2000, MinimapSpatial.TurnDx(900, 0.10));
+    }
+
+    // 自定义障碍带:水=蓝，射线命中后应报带名并绕行
+    private static SpatialOptions WaterOptions(bool blocked)
+    {
+        var options = new SpatialOptions();
+        return options with
+        {
+            GroundBands =
+            [
+                new GroundBand("water", new HsvBand(105, 135, 120, 255, 80, 255), blocked)
+            ]
+        };
+    }
+
+    [Fact]
+    public void Measure_CustomBlockedBand_TurnsToOpen()
+    {
+        RoiFrame frame = MakeFrame((buf, w) =>
+        {
+            Fill(buf, 110, 110, 110);
+            PaintArrow(buf);
+            PaintCyan(buf, 120, 60);
+            // 蓝色水带，HSV约H=105S=255V=255
+            for (int y = 88; y <= 96; y++)
+            {
+                for (int x = 80; x <= 160; x++) { Set(buf, W, x, y, 0, 0, 255); }
+            }
+        });
+
+        SpatialOptions options = WaterOptions(blocked: true);
+        SpatialReading reading = MinimapSpatial.Measure(frame, options)!;
+
+        Assert.Equal("water", reading.BlockedBy);
+        Assert.True(reading.ClearancePx < 25, $"blocked={reading.BlockedBy} clearance={reading.ClearancePx} heading={reading.Heading}");
+        Assert.Equal("turn_to_open", MinimapSpatial.Decide(reading, options));
+    }
+
+    [Fact]
+    public void Measure_NonBlockedBand_StillWalks()
+    {
+        RoiFrame frame = MakeFrame((buf, w) =>
+        {
+            Fill(buf, 110, 110, 110);
+            PaintArrow(buf);
+            PaintCyan(buf, 120, 60);
+            for (int y = 88; y <= 96; y++)
+            {
+                for (int x = 80; x <= 160; x++) { Set(buf, W, x, y, 0, 0, 255); }
+            }
+        });
+
+        SpatialOptions options = WaterOptions(blocked: false);
+        SpatialReading reading = MinimapSpatial.Measure(frame, options)!;
+
+        Assert.Equal("water", reading.BlockedBy);
+        Assert.Equal("walk", MinimapSpatial.Decide(reading, options));
+    }
+
+    [Theory]
+    [InlineData(50, 50, "turn_left")]
+    [InlineData(50, 120, "turn_left")]
+    [InlineData(50, 190, "turn_left")]
+    [InlineData(120, 50, "ahead")]
+    [InlineData(120, 120, "ahead")]
+    [InlineData(120, 190, "uturn")]
+    [InlineData(190, 50, "turn_right")]
+    [InlineData(190, 120, "turn_right")]
+    [InlineData(190, 190, "turn_right")]
+    public void GridTurn_MapsNineCells(int x, int y, string expected)
+    {
+        Assert.Equal(expected, MinimapSpatial.GridTurn(x, y, 30, 30, 250, 250));
+    }
+
+    [Fact]
+    public void MeasureMarker_TemplateMatchLocatesTarget()
+    {
+        const int cx = 128, cy = 120, r = 10, tw = 24, th = 24;
+        byte[] template = new byte[tw * th];
+        for (int ty = 0; ty < th; ty++)
+        {
+            for (int tx = 0; tx < tw; tx++)
+            {
+                double d = Math.Sqrt((tx - tw / 2.0) * (tx - tw / 2.0) + (ty - th / 2.0) * (ty - th / 2.0));
+                template[ty * tw + tx] = d >= r - 1 && d <= r + 1 ? (byte)240 : (byte)40;
+            }
+        }
+
+        RoiFrame frame = MakeFrame((buf, w) =>
+        {
+            Fill(buf, 40, 40, 40);
+            for (int ty = 0; ty < th; ty++)
+            {
+                for (int tx = 0; tx < tw; tx++)
+                {
+                    int x = cx - tw / 2 + tx, y = cy - th / 2 + ty;
+                    byte v = template[ty * tw + tx];
+                    Set(buf, W, x, y, v, v, v);
+                }
+            }
+        });
+
+        var options = new SpatialOptions(MarkerX0: 50, MarkerY0: 50, MarkerX1: 220, MarkerY1: 220)
+        {
+            MarkerTemplate = template,
+            MarkerTemplateW = tw,
+            MarkerTemplateH = th,
+            MarkerMinScore = 0.5,
+            UseMarker = true
+        };
+        SpatialReading reading = MinimapSpatial.MeasureMarker(frame, options)!;
+
+        Assert.NotNull(reading);
+        Assert.Equal("marker", reading.BlockedBy);
+        Assert.InRange(reading.TargetX!.Value, cx - 3, cx + 3);
+        Assert.InRange(reading.TargetY!.Value, cy - 3, cy + 3);
+    }
+
+    [Fact]
+    public void MeasureGrid_NoArrow_StillFindsCyanTarget()
+    {
+        RoiFrame frame = MakeFrame((buf, w) =>
+        {
+            Fill(buf, 110, 110, 110);
+            PaintCyan(buf, 190, 60);
+        });
+
+        Assert.Null(MinimapSpatial.Measure(frame, new SpatialOptions()));
+        SpatialReading reading = MinimapSpatial.MeasureGrid(frame, new SpatialOptions())!;
+
+        Assert.NotNull(reading);
+        Assert.Null(reading.Bearing);
+        Assert.Equal(190, reading.TargetX!.Value, precision: 0);
+        Assert.Equal("turn_right", MinimapSpatial.GridTurn(
+            reading.TargetX ?? 0, reading.TargetY ?? 0, 30, 30, 250, 250));
+    }
+}
+
+// 转向自检:转向拍视角无响应连击到阈值判死，有响应或walk拍重置
+public class DeadTurnGuardTests
+{
+    [Fact]
+    public void NoResponseTicks_AccumulateToLimit()
+    {
+        int n = 0;
+        for (int i = 0; i < PageActionExecutor.DeadTurnLimit; i++)
+        {
+            n = PageActionExecutor.DeadTurnNext(n, 300, 0, 0);
+        }
+        Assert.Equal(PageActionExecutor.DeadTurnLimit, n);
+    }
+
+    [Fact]
+    public void HeadingResponded_Resets()
+    {
+        int n = PageActionExecutor.DeadTurnNext(0, 300, 0, 45);
+        Assert.Equal(0, n);
+    }
+
+    [Fact]
+    public void SmallDxOrFirstTurn_Ignored()
+    {
+        Assert.Equal(0, PageActionExecutor.DeadTurnNext(2, 10, 0, 0));
+        Assert.Equal(0, PageActionExecutor.DeadTurnNext(2, 0, 0, 0));
+    }
+
+    [Fact]
+    public void SubThresholdJitter_DoesNotCount()
+    {
+        // 0.3°抖动在阈值内也算无响应
+        int n = PageActionExecutor.DeadTurnNext(0, 300, 0, 0.3);
+        Assert.Equal(1, n);
+        // 0.6°抖动算响应
+        n = PageActionExecutor.DeadTurnNext(0, 300, 0, 0.6);
+        Assert.Equal(0, n);
     }
 }

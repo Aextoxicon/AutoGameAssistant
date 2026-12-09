@@ -19,18 +19,3 @@ public sealed class StubLlm : ILlm
 
     public IReadOnlyList<CandidateIr> Compile(IReadOnlyList<GuideHit> guides) => [];
 }
-
-public static class LocalLlmSpecs
-{
-    public const string ModelFile = "qwen3-0.6b-q4_k_m.gguf";
-    public const string GrammarFile = "action.gbnf";
-
-    public static ModelServerSpec Qwen06B(string modelDir, int port = 8080, string? exePath = null) =>
-        ModelServerSpec.ForLlamaServer(
-            port,
-            Path.Combine(modelDir, ModelFile),
-            grammar: Path.Combine(modelDir, GrammarFile),
-            exePath: LlamaServerLocator.Resolve(exePath),
-            contextSize: 2048,
-            gpuLayers: 0);
-}

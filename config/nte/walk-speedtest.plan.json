@@ -1,0 +1,8 @@
+{
+  "window": "异环  ",
+  "pages": { "gameplay": { "anchors": ["ESC"] } },
+  "start_steps": [
+    // 测速:直走8秒看距离变化,判断是否可复用现成方式走到下一个点
+    { "action": "press", "key": "W", "hold_ms": 8000, "wait_ms": 500 }
+  ]
+}

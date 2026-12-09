@@ -112,4 +112,40 @@ extern "C"
         }
         catch (...) { return 0; }
     }
+
+    __declspec(dllexport) int aga_vision_match(
+        const uint8_t* bgra, int w, int h, int stride,
+        const uint8_t* templGray, int tw, int th,
+        int roiX, int roiY, int roiW, int roiH,
+        double minScore, double* outCx, double* outCy, double* outScore)
+    {
+        if (!bgra || !templGray || !outCx || !outCy || !outScore ||
+            w <= 0 || h <= 0 || stride < w * 4 || tw <= 0 || th <= 0 || tw > w || th > h) { return 0; }
+        int x0 = std::max(0, roiX);
+        int y0 = std::max(0, roiY);
+        int x1 = std::min(w, roiX + roiW);
+        int y1 = std::min(h, roiY + roiH);
+        if (x1 - x0 < tw || y1 - y0 < th) { return 0; }
+
+        try
+        {
+            cv::Mat src(y1 - y0, x1 - x0, CV_8UC4,
+                        const_cast<uint8_t*>(bgra + static_cast<size_t>(y0) * stride + static_cast<size_t>(x0) * 4),
+                        static_cast<size_t>(stride));
+            cv::Mat gray;
+            cv::cvtColor(src, gray, cv::COLOR_BGRA2GRAY);
+            cv::Mat templ(th, tw, CV_8UC1, const_cast<uint8_t*>(templGray));
+            cv::Mat result;
+            cv::matchTemplate(gray, templ, result, cv::TM_CCOEFF_NORMED);
+            double best = 0;
+            cv::Point loc;
+            cv::minMaxLoc(result, nullptr, &best, nullptr, &loc);
+            if (best < minScore) { return 0; }
+            *outCx = x0 + loc.x + tw / 2.0;
+            *outCy = y0 + loc.y + th / 2.0;
+            *outScore = best;
+            return 1;
+        }
+        catch (...) { return 0; }
+    }
 }

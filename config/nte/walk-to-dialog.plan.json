@@ -1,0 +1,8 @@
+{
+  "window": "异环  ",
+  "pages": { "gameplay": { "anchors": ["ESC"] } },
+  "start_steps": [
+    // 视角已对准目标11m,直接W走到目标触发对话;hold_ms控制走位时长
+    { "action": "press", "key": "W", "hold_ms": 2500, "wait_ms": 500 }
+  ]
+}

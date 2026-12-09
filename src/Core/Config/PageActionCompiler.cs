@@ -244,7 +244,7 @@ public static class PageActionCompiler
         {
             PageActionStep step = steps[i];
             string at = $"{path}[{i}]";
-            if (step.Action is not ("click" or "click_any" or "click_at" or "click_if" or "close" or "press" or "back" or "next" or "wait" or "stop_if" or "skip_iteration_if" or "drag" or "mouse_move" or "walk_to" or "capture_label" or "click_label"))
+            if (step.Action is not ("click" or "click_any" or "click_at" or "click_if" or "close" or "press" or "back" or "next" or "wait" or "stop_if" or "skip_iteration_if" or "drag" or "mouse_move" or "walk_to" or "capture_label" or "click_label" or "click_template"))
             {
                 errors.Add($"{at}.action 不支持: {step.Action}");
             }
@@ -455,8 +455,8 @@ public static class PageActionCompiler
             }
             if (step.IntervalMs > 0)
             {
-                if (step.Action is not ("press" or "next" or "click_at" or "capture_label")) { errors.Add($"{at}.interval_ms 仅支持 press/next/click_at/capture_label"); }
-                if (step.Action != "capture_label" && step.Expect is null && step.ExpectAny.Count == 0) { errors.Add($"{at}.interval_ms 需要配合 expect 或 expect_any"); }
+                if (step.Action is not ("press" or "next" or "click_at" or "capture_label" or "click_template")) { errors.Add($"{at}.interval_ms 仅支持 press/next/click_at/capture_label/click_template"); }
+                if (step.Action != "capture_label" && step.Action != "click_template" && step.Expect is null && step.ExpectAny.Count == 0) { errors.Add($"{at}.interval_ms 需要配合 expect 或 expect_any"); }
             }
         }
     }
