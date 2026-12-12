@@ -69,10 +69,10 @@ struct WgcSession
     HANDLE started = nullptr;
     int32_t lastW = 0;
     int32_t lastH = 0;
-    // staging纹理常驻复用，只在尺寸变化时重建
+    // staging纹理按源texture真实desc重建，记录实际资源属性而非ContentSize
     winrt::com_ptr<ID3D11Texture2D> stagingTex;
-    int32_t stagingW = 0;
-    int32_t stagingH = 0;
+    D3D11_TEXTURE2D_DESC stagingDesc{};
+    bool stagingValid = false;
     // 专线写scratch（锁外），锁内swap到latest
     // 保留RowPitch的padding，probe按stride跳行
     std::vector<uint8_t> latestBgra;
@@ -267,9 +267,6 @@ static void store_frame(WgcSession* s, Direct3D11CaptureFrame const& latest)
         dbg("[wgc] recreate pool %dx%d", w, h);
         s->framePool.Recreate(s->direct3dDevice,
             DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, SizeInt32{ w, h });
-        s->stagingTex = nullptr;
-        s->stagingW = 0;
-        s->stagingH = 0;
         s->lastW = w; s->lastH = h;
     }
 
@@ -280,19 +277,51 @@ static void store_frame(WgcSession* s, Direct3D11CaptureFrame const& latest)
     winrt::com_ptr<ID3D11Texture2D> texture;
     winrt::check_hresult(dxgiAccess->GetInterface(IID_PPV_ARGS(&texture)));
 
-    if (!s->stagingTex || w != s->stagingW || h != s->stagingH)
+    // 每帧取源texture真实desc，staging的一切判断都基于它而非ContentSize
+    D3D11_TEXTURE2D_DESC srcDesc{};
+    texture->GetDesc(&srcDesc);
+    D3D11_TEXTURE2D_DESC* pStg = s->stagingValid ? &s->stagingDesc : nullptr;
+    bool needRebuild = !s->stagingTex || !pStg
+        || pStg->Width != srcDesc.Width
+        || pStg->Height != srcDesc.Height
+        || pStg->Format != srcDesc.Format
+        || pStg->SampleDesc.Count != srcDesc.SampleDesc.Count
+        || pStg->SampleDesc.Quality != srcDesc.SampleDesc.Quality
+        || pStg->ArraySize != srcDesc.ArraySize;
+    if (needRebuild)
     {
-        D3D11_TEXTURE2D_DESC desc{};
-        texture->GetDesc(&desc);
-        D3D11_TEXTURE2D_DESC staging = desc;
+        D3D11_TEXTURE2D_DESC staging = srcDesc;
         staging.Usage = D3D11_USAGE_STAGING;
         staging.BindFlags = 0;
         staging.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
         staging.MiscFlags = 0;
         s->stagingTex = nullptr;
         winrt::check_hresult(s->device->CreateTexture2D(&staging, nullptr, s->stagingTex.put()));
-        s->stagingW = w;
-        s->stagingH = h;
+        // 记录实际创建资源的真实属性，不用ContentSize的w/h
+        s->stagingTex->GetDesc(&s->stagingDesc);
+        s->stagingValid = true;
+        dbg("[wgc] rebuild staging src=%ux%u/%d -> stg=%ux%u/%d",
+            srcDesc.Width, srcDesc.Height, (int)srcDesc.Format,
+            s->stagingDesc.Width, s->stagingDesc.Height, (int)s->stagingDesc.Format);
+    }
+
+    // CopyResource前校验源目标desc一致，不满足则跳过，不把旧staging当新帧
+    D3D11_TEXTURE2D_DESC* pStgNow = &s->stagingDesc;
+    bool compatible =
+        pStgNow->Width == srcDesc.Width
+        && pStgNow->Height == srcDesc.Height
+        && pStgNow->Format == srcDesc.Format
+        && pStgNow->SampleDesc.Count == srcDesc.SampleDesc.Count
+        && pStgNow->SampleDesc.Quality == srcDesc.SampleDesc.Quality
+        && pStgNow->ArraySize == srcDesc.ArraySize;
+    if (!compatible)
+    {
+        dbg("[wgc] skip copy src=%ux%u/%d samp=%u/%u arr=%u stg=%ux%u/%d samp=%u/%u arr=%u",
+            srcDesc.Width, srcDesc.Height, (int)srcDesc.Format,
+            srcDesc.SampleDesc.Count, srcDesc.SampleDesc.Quality, srcDesc.ArraySize,
+            pStgNow->Width, pStgNow->Height, (int)pStgNow->Format,
+            pStgNow->SampleDesc.Count, pStgNow->SampleDesc.Quality, pStgNow->ArraySize);
+        return;
     }
     s->ctx->CopyResource(s->stagingTex.get(), texture.get());
 
