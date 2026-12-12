@@ -14,6 +14,10 @@ internal sealed class WindowObservationService
     public static string? LastOcrError { get; private set; }
 
     private static readonly WindowObservationService Instance = new();
+    private static readonly bool FreezeEnabled =
+        Environment.GetEnvironmentVariable("AGA_NAV_FREEZE") == "1";
+    private static RoiFrame? _frozenFrame;
+    private static uint _generation;
     private readonly object _gate = new();
     private readonly Dictionary<IntPtr, Entry> _entries = [];
 
@@ -42,12 +46,45 @@ internal sealed class WindowObservationService
         }
     }
 
+    // 诊断:当前会话底层投递帧计数与最新帧时间戳,区分底层停更与上层缓存
+    public static (ulong delivered, ulong tsMs) CaptureStats(string title)
+    {
+        IntPtr hwnd = WindowFinder.FindByTitleSubstring(title);
+        if (hwnd == IntPtr.Zero) { return (0, 0); }
+        lock (Instance._gate)
+        {
+            if (!Instance._entries.TryGetValue(hwnd, out Entry? entry)) { return (0, 0); }
+            var ok = entry.Capture.TryGetMeta(out _, out _, out _, out ulong ts);
+            return (entry.Capture.DeliveredFrames, ok ? ts : 0);
+        }
+    }
+
+    // 重建抓帧会话:帧陈旧时释放旧WGC session,下次抓帧新建
+    public static bool RecreateSession(string title)
+    {
+        IntPtr hwnd = WindowFinder.FindByTitleSubstring(title);
+        if (hwnd == IntPtr.Zero) { return false; }
+        lock (Instance._gate)
+        {
+            if (Instance._entries.TryGetValue(hwnd, out Entry? entry))
+            {
+                entry.Capture.Dispose();
+                Instance._entries.Remove(hwnd);
+            }
+            // 冻结模拟下重建也清缓存,让下一拍读到新帧,验证恢复
+            if (FreezeEnabled) { _frozenFrame = null; }
+            return true;
+        }
+    }
+
     private RoiFrame ReadFrame(IntPtr hwnd)
     {
         lock (_gate)
         {
             Entry? entry = GetEntry(hwnd);
-            return entry is null ? default : ReadFrame(entry);
+            if (entry is null) { return default; }
+            RoiFrame frame = ReadFrame(entry);
+            return frame with { Gen = _generation };
         }
     }
 
@@ -143,6 +180,7 @@ internal sealed class WindowObservationService
 
         var capture = new WgcCaptureBackend(hwnd);
         if (!capture.Available) { capture.Dispose(); return null; }
+        _generation++;
         var entry = new Entry(capture);
         _entries.Add(hwnd, entry);
         return entry;
@@ -150,6 +188,19 @@ internal sealed class WindowObservationService
 
     private static RoiFrame ReadFrame(Entry entry)
     {
+        if (FreezeEnabled)
+        {
+            if (_frozenFrame is null)
+            {
+                for (int i = 0; i < 50; i++)
+                {
+                    RoiFrame frame = entry.Capture.ReadRoi("screen", i);
+                    if (frame.Bgra.Length > 0) { _frozenFrame = frame; break; }
+                    Thread.Sleep(20);
+                }
+            }
+            return _frozenFrame ?? default;
+        }
         for (int i = 0; i < 50; i++)
         {
             RoiFrame frame = entry.Capture.ReadRoi("screen", i);

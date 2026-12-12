@@ -97,6 +97,12 @@ public static class McpTools
     // 抓窗口一帧给取色/截图用，等不到帧返回default
     public static RoiFrame CaptureFrame(string title) => WindowObservationService.CaptureFrame(title);
 
+    // 帧陈旧时重建抓帧会话
+    public static bool RecreateCaptureSession(string title) => WindowObservationService.RecreateSession(title);
+
+    // 诊断:底层投递帧计数与最新帧时间戳
+    public static (ulong delivered, ulong tsMs) CaptureStats(string title) => WindowObservationService.CaptureStats(title);
+
     // 窗口标题→整帧OCR行(text+pct)，可选存BMP原图，失败返回null
     public static ObserveOutcome? ObserveWindow(
         string title,

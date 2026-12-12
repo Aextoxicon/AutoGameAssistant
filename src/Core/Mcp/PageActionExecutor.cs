@@ -659,9 +659,17 @@ public sealed class PageActionExecutor
             var ring = MinimapSpatial.FindTargetRing(frame, band, rx0, ry0, rx1, ry1);
             bool hit = ring is not null;
             double cx = ring?.cx ?? 0, cy = ring?.cy ?? 0;
+            if (trace)
+            {
+                string digest = FrameSignals.Analyze(frame).Digest;
+                (ulong delivered, ulong tsMs) = McpTools.CaptureStats(plan.Window);
+                var headingArrow = MinimapSpatial.FindArrow(frame, new SpatialOptions(
+                    X0: 30, Y0: 30, X1: 280, Y1: 280));
+                string hd = headingArrow is { } ha ? ha.heading.ToString("F0") : "?";
+                Console.WriteLine($"TURN tick={tick} cx={cx:F0} cy={cy:F0} h={hd} d={digest} deliv={delivered} ts={tsMs}");
+            }
             if (hit)
             {
-                if (trace) { Console.WriteLine($"TURN tick={tick} cx={cx:F0} cy={cy:F0} third={third:F0}"); }
                 if (cx >= third && cx <= frame.Width - third)
                 {
                     centered = true;
@@ -677,7 +685,6 @@ public sealed class PageActionExecutor
                 prevCx = cx;
                 lastDir = cx < center ? -1 : 1;
             }
-            else if (trace) { Console.WriteLine($"TURN tick={tick} no_ring"); }
             if (!McpTools.MouseMove(hwnd, lastDir * Math.Abs(dx), 0, injector, out error)) { return false; }
             Thread.Sleep(interval);
         }
@@ -761,6 +768,14 @@ public sealed class PageActionExecutor
         return list;
     }
 
+    // 帧陈旧判定:只在主动操作后画面仍不变才累计,静止观测不误判
+    internal static (int stale, bool rebuild) StaleFrameStep(
+        int staleTicks, int limit, bool acted, bool digestChanged)
+    {
+        int next = acted && !digestChanged ? staleTicks + 1 : 0;
+        return (next, next >= limit);
+    }
+
     // 按距离分层导航:远走小地图黄线循线,近走视野青圈对准
     private static bool NavigateTo(
         PageActionPlan plan, PageActionStep step, IntPtr hwnd, IKeyInjector injector, out string error)
@@ -800,12 +815,38 @@ public sealed class PageActionExecutor
         var ocr = new SimdOcrSource();
         bool signal = Environment.GetEnvironmentVariable("AGA_NAV_SIGNAL") == "1";
         bool trace = Environment.GetEnvironmentVariable("AGA_TURN_TRACE") == "1";
+        bool noInput = Environment.GetEnvironmentVariable("AGA_PROBE_NOINPUT") == "1";
         double arrowX = (groi[0] + groi[2]) / 2.0, arrowY = (groi[1] + groi[3]) / 2.0;
         byte[]? prevSample = null;
+        int staleLimit = int.TryParse(Environment.GetEnvironmentVariable("AGA_NAV_STALE_LIMIT"), out int sl) && sl > 0 ? sl : 3;
+        string lastDigest = "";
+        int staleTicks = 0;
+        bool actedPrev = false;
 
         for (int tick = 0; tick < maxTicks; tick++)
         {
             RoiFrame frame = McpTools.CaptureFrame(plan.Window);
+            // 帧陈旧检测:仅上一拍主动注入过操作(画面本应变)却digest不变才算冻结,静止时不误判
+            if (frame.Bgra.Length > 0)
+            {
+                string digest = FrameSignals.Analyze(frame).Digest;
+                bool rebuild;
+                (staleTicks, rebuild) = StaleFrameStep(staleTicks, staleLimit, actedPrev, digest != lastDigest);
+                lastDigest = digest;
+                if (rebuild)
+                {
+                    if (trace) { Console.WriteLine($"NAV stale={staleTicks} rebuild session"); }
+                    string beforeDigest = digest;
+                    uint beforeGen = frame.Gen;
+                    ulong beforeTs = frame.NativeTs;
+                    McpTools.RecreateCaptureSession(plan.Window);
+                    frame = McpTools.CaptureFrame(plan.Window);
+                    if (trace) { Console.WriteLine($"NAVW rebuild before g={beforeGen} ts={beforeTs} d={beforeDigest} after g={frame.Gen} ts={frame.NativeTs} d={(frame.Bgra.Length > 0 ? FrameSignals.Analyze(frame).Digest : "")}"); }
+                    lastDigest = "";
+                    staleTicks = 0;
+                }
+            }
+            actedPrev = false;
             if (frame.Bgra.Length == 0) { error = "抓帧失败"; return false; }
             double? meters = ReadDistance(frame, ocr, step.DistanceRoi, readout);
             string detail = "";
@@ -839,13 +880,14 @@ public sealed class PageActionExecutor
                     detail = $"guide a={anchor.cx:F0},{anchor.cy:F0} err={err:F0} arrow={arrowText}";
                     if (signal) { Console.WriteLine(MinimapSpatial.RouteSignal(err, deadzone)); }
                     if (trace) { Console.WriteLine($"NAV {detail}"); }
-                    if (Math.Abs(err) > deadzone)
+                    if (Math.Abs(err) > deadzone && !noInput)
                     {
                         // 转向前确保游戏在前台,失焦时UIPI会丢弃鼠标/按键注入
                         if (!EnsureForeground(hwnd, out error)) { return false; }
                         // 全程整步:细步低于转向死区会推不动,反而卡在死区外
                         int sd = err > 0 ? dx : -dx;
                         if (!McpTools.MouseMove(hwnd, sd, 0, injector, out error)) { return false; }
+                        actedPrev = true;
                         // 转完按一下W让角色朝向跟着更新,否则箭头朝向不变、再识别还是老偏差
                         if (!probe && !PressTimes(hwnd, "W", injector, 1, 0, out error, step.CenterHoldMs)) { return false; }
                         // 等画面转完稳定,否则抓帧撞上运动模糊读到乱朝向
@@ -866,11 +908,12 @@ public sealed class PageActionExecutor
                     detail = $"ring cx={cx:F0} third={third:F0}";
                     if (signal) { Console.WriteLine(MinimapSpatial.RouteSignalByCx(cx, frame.Width, third)); }
                     if (trace) { Console.WriteLine($"NAV {detail}"); }
-                    if (cx < third || cx > frame.Width - third)
+                    if ((cx < third || cx > frame.Width - third) && !noInput)
                     {
                         if (!EnsureForeground(hwnd, out error)) { return false; }
                         int sd = cx < center ? -dx : dx;
                         if (!McpTools.MouseMove(hwnd, sd, 0, injector, out error)) { return false; }
+                        actedPrev = true;
                     }
                 }
                 else if (signal) { Console.WriteLine("N"); }
@@ -894,10 +937,22 @@ public sealed class PageActionExecutor
                     }
                 }
                 prevSample = sample;
-                if (trace) { Console.WriteLine($"PROBE tick={tick} m={meters?.ToString("F0") ?? "?"} dx={dx} ringCx={ringText} fg={isFg} diff={diff} {detail}"); }
+                string frameDigest = FrameSignals.Analyze(frame).Digest;
+                (ulong delivered, ulong tsMs) = McpTools.CaptureStats(plan.Window);
+                if (trace) { Console.WriteLine($"PROBE tick={tick} m={meters?.ToString("F0") ?? "?"} dx={dx} ringCx={ringText} fg={isFg} diff={diff} d={frameDigest} deliv={delivered} ts={tsMs} {detail}"); }
+                if (Environment.GetEnvironmentVariable("AGA_PROBE_NOINPUT") == "1")
+                {
+                    Thread.Sleep(120);
+                    continue;
+                }
                 if (!EnsureForeground(hwnd, out error)) { return false; }
-                if (tick == 0 && !PressTimes(hwnd, "W", injector, 1, 0, out error, 20)) { return false; }
+                if (Environment.GetEnvironmentVariable("AGA_PROBE_WALK") == "1")
+                {
+                    if (!PressTimes(hwnd, "W", injector, 3, 60, out error, 180)) { return false; }
+                }
+                else if (tick == 0 && !PressTimes(hwnd, "W", injector, 1, 0, out error, 20)) { return false; }
                 if (!McpTools.MouseMove(hwnd, dx, 0, injector, out error)) { return false; }
+                actedPrev = true;
                 Thread.Sleep(120);
                 continue;
             }
@@ -908,9 +963,16 @@ public sealed class PageActionExecutor
             // 转向后重抓帧,远分支等箭头偏差进死区,近分支等目标圈进中间列,对准了才走
             long recogDeadline = recogTimeout > 0 ? Environment.TickCount64 + recogTimeout : long.MaxValue;
             bool aligned = false;
+            string alignFrameDigest = trace && frame.Bgra.Length > 0 ? FrameSignals.Analyze(frame).Digest : "";
             while (Environment.TickCount64 < recogDeadline)
             {
                 RoiFrame next = McpTools.CaptureFrame(plan.Window);
+                if (trace)
+                {
+                    string nextDigest = next.Bgra.Length > 0 ? FrameSignals.Analyze(next).Digest : "";
+                    bool tickDiff = next.Tick != frame.Tick;
+                    Console.WriteLine($"NAVW fT={frame.Tick} fTs={frame.NativeTs} fG={frame.Gen} fD={alignFrameDigest} nT={next.Tick} nTs={next.NativeTs} nG={next.Gen} nD={nextDigest} tickNe={tickDiff}");
+                }
                 if (next.Bgra.Length > 0 && next.Tick != frame.Tick)
                 {
                     if (far)

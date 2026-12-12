@@ -64,7 +64,7 @@ public sealed class WgcCaptureBackend : ICaptureBackend, IDisposable
 
         byte[] copy = new byte[written];
         Buffer.BlockCopy(_buffer, 0, copy, 0, written);
-        return new RoiFrame(roiId, tick, copy, w, h, stride);
+        return new RoiFrame(roiId, tick, copy, w, h, stride, NativeTs: ts);
     }
 
     private unsafe int ReadInto(ref byte[] buf, out int w, out int h, out int stride, out ulong ts)

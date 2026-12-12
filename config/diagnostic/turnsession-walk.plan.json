@@ -1,0 +1,17 @@
+{
+  "window": "异环  ",
+  "pages": { "gameplay": { "anchors": ["ESC"] } },
+  "start_steps": [
+    { "action": "press", "key": "V", "wait_ms": 400 },
+    { "action": "navigate_to",
+      "far_threshold_m": 50,
+      "distance_roi": [0.045, 0.310, 0.055, 0.030],
+      "readout": { "pattern": "\\d+(?=m)" },
+      "guide_roi": [0, 0, 298, 298],
+      "guide_band": { "h_min": 10, "h_max": 30, "s_min": 90, "s_max": 255, "v_min": 120, "v_max": 255 },
+      "turn_roi": [200, 80, 1880, 900],
+      "center_band": 3, "turn_dx": 250, "turn_max_ticks": 40,
+      "walk_key": "W", "walk_hold_ms": 20, "steer_deadzone_deg": 10, "recognition_timeout_ms": 2000,
+      "center_keys": ["MButton", "W"], "center_hold_ms": 20 }
+  ]
+}

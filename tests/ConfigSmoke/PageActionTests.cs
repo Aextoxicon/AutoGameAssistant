@@ -1678,4 +1678,52 @@ public class PageActionTests
         Assert.Contains("\"items\"", json);
         Assert.Contains("\"status\":\"completed\"", json);
     }
+
+    [Fact]
+    public void StaleFrame_StaticScene_NeverRebuilds()
+    {
+        int stale = 0;
+        for (int i = 0; i < 10; i++)
+        {
+            (stale, bool rebuild) = PageActionExecutor.StaleFrameStep(stale, 3, acted: false, digestChanged: false);
+            Assert.False(rebuild);
+            Assert.Equal(0, stale);
+        }
+    }
+
+    [Fact]
+    public void StaleFrame_DynamicScene_DigestChangesNoRebuild()
+    {
+        int stale = 0;
+        for (int i = 0; i < 10; i++)
+        {
+            (stale, bool rebuild) = PageActionExecutor.StaleFrameStep(stale, 3, acted: true, digestChanged: true);
+            Assert.False(rebuild);
+            Assert.Equal(0, stale);
+        }
+    }
+
+    [Fact]
+    public void StaleFrame_FrozenScene_RebuildsAtLimit()
+    {
+        int stale = 0;
+        (stale, bool r1) = PageActionExecutor.StaleFrameStep(stale, 3, acted: true, digestChanged: false);
+        (stale, bool r2) = PageActionExecutor.StaleFrameStep(stale, 3, acted: true, digestChanged: false);
+        Assert.False(r1);
+        Assert.False(r2);
+        (stale, bool r3) = PageActionExecutor.StaleFrameStep(stale, 3, acted: true, digestChanged: false);
+        Assert.True(r3);
+        Assert.Equal(3, stale);
+    }
+
+    [Fact]
+    public void StaleFrame_ActedButChanged_ResetsCounter()
+    {
+        (int stale, _) = PageActionExecutor.StaleFrameStep(0, 3, acted: true, digestChanged: false);
+        (stale, _) = PageActionExecutor.StaleFrameStep(stale, 3, acted: true, digestChanged: false);
+        Assert.Equal(2, stale);
+        (stale, bool rebuild) = PageActionExecutor.StaleFrameStep(stale, 3, acted: true, digestChanged: true);
+        Assert.False(rebuild);
+        Assert.Equal(0, stale);
+    }
 }

@@ -304,6 +304,31 @@ static void store_frame(WgcSession* s, Direct3D11CaptureFrame const& latest)
     if (s->scratchBgra.size() != bytes) { s->scratchBgra.resize(bytes); }
     std::memcpy(s->scratchBgra.data(), mapped.pData, bytes);
     int stride = static_cast<int>(mapped.RowPitch);
+
+    // 诊断：采样CopyResource后的像素，核对源与目标desc是否一致
+    if (g_dbg_enabled.load(std::memory_order_relaxed))
+    {
+        D3D11_TEXTURE2D_DESC sd{}; texture->GetDesc(&sd);
+        D3D11_TEXTURE2D_DESC td{}; s->stagingTex->GetDesc(&td);
+        uint64_t smp = 1469598103934665603ull;
+        for (int gy = 0; gy < 4; ++gy)
+        {
+            for (int gx = 0; gx < 4; ++gx)
+            {
+                int yy = static_cast<int>(sd.Height) * (gy * 2 + 1) / 8;
+                int xx = static_cast<int>(sd.Width) * (gx * 2 + 1) / 8;
+                const uint8_t* p = static_cast<const uint8_t*>(mapped.pData)
+                    + static_cast<size_t>(yy) * mapped.RowPitch + static_cast<size_t>(xx) * 4;
+                for (int k = 0; k < 4; ++k) { smp ^= p[k]; smp *= 1099511628211ull; }
+            }
+        }
+        dbg("[wgc] s=%p f#%llu src=%ux%u/%d stg=%ux%u/%d smp=%016llx ts=%llu",
+            (void*)s, (unsigned long long)s->delivered.load(std::memory_order_relaxed),
+            sd.Width, sd.Height, (int)sd.Format, td.Width, td.Height, (int)td.Format,
+            (unsigned long long)smp,
+            (unsigned long long)(latest.SystemRelativeTime().count() / 10000));
+    }
+
     s->ctx->Unmap(s->stagingTex.get(), 0);
 
     {
