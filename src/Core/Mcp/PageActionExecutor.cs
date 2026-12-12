@@ -967,13 +967,14 @@ public sealed class PageActionExecutor
             while (Environment.TickCount64 < recogDeadline)
             {
                 RoiFrame next = McpTools.CaptureFrame(plan.Window);
+                // 新帧判据:native帧时间戳推进或会话重建,不用读取重试序号Tick
+                bool fresh = next.NativeTs != frame.NativeTs || next.Gen != frame.Gen;
                 if (trace)
                 {
                     string nextDigest = next.Bgra.Length > 0 ? FrameSignals.Analyze(next).Digest : "";
-                    bool tickDiff = next.Tick != frame.Tick;
-                    Console.WriteLine($"NAVW fT={frame.Tick} fTs={frame.NativeTs} fG={frame.Gen} fD={alignFrameDigest} nT={next.Tick} nTs={next.NativeTs} nG={next.Gen} nD={nextDigest} tickNe={tickDiff}");
+                    Console.WriteLine($"NAVW fT={frame.Tick} fTs={frame.NativeTs} fG={frame.Gen} fD={alignFrameDigest} nT={next.Tick} nTs={next.NativeTs} nG={next.Gen} nD={nextDigest} fresh={fresh}");
                 }
-                if (next.Bgra.Length > 0 && next.Tick != frame.Tick)
+                if (next.Bgra.Length > 0 && fresh)
                 {
                     if (far)
                     {
