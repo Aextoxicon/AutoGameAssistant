@@ -1,0 +1,10 @@
+{
+  "window": "异环  ",
+  "pages": {
+    "gameplay": { "anchors": ["异环"] }
+  },
+  "start_steps": [
+    { "action": "press", "key": "D", "hold_ms": 1500, "wait_ms": 200 },
+    { "action": "wait", "wait_ms": 500 }
+  ]
+}

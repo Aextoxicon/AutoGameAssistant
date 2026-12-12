@@ -1,0 +1,10 @@
+{
+  "window": "异环  ",
+  "pages": { "gameplay": { "anchors": ["ESC"] } },
+  "start_steps": [
+    { "action": "mouse_move", "dx": -600, "dy": 0, "wait_ms": 500 },
+    { "action": "mouse_move", "dx": -600, "dy": 0, "wait_ms": 500 },
+    { "action": "mouse_move", "dx": -600, "dy": 0, "wait_ms": 500 },
+    { "action": "mouse_move", "dx": -600, "dy": 0, "wait_ms": 500 }
+  ]
+}

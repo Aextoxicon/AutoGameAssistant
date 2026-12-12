@@ -1,4 +1,7 @@
 using AutoGameAssistant.Contracts;
+using AutoGameAssistant.Core.Exec.Capture;
+using AutoGameAssistant.Core.Exec.Ocr;
+using AutoGameAssistant.Core.Mcp;
 using AutoGameAssistant.Core.Model;
 using AutoGameAssistant.Core.Runtime;
 
@@ -124,4 +127,46 @@ public class ReadoutTests
 
     private static ObservedElement Element(string id, string text) => new(
         id, SemanticKind.Readout, text, new ElementBox(0, 0, 0.1, 0.02), "hud", "hud#1", State.Success, "ocr");
+
+    [Theory]
+    [InlineData("38m", 38d)]
+    [InlineData("638m", 638d)]
+    [InlineData("▼638m", 638d)]
+    public void Parse_DistanceText(string text, double expected)
+    {
+        Assert.Equal(expected, Readout.Parse(text, new ReadoutDef { Pattern = @"\d+(?=m)" }));
+    }
+
+    private sealed class FakeOcr(params string[] texts) : IOcrSource
+    {
+        public string Id => "fake";
+        public bool Available => true;
+        public IReadOnlyList<OcrLine> Read(RoiFrame frame, OcrReadSpec spec) =>
+            texts.Select(t => new OcrLine("roi", t, 1, new OcrBox(t, 0, 0, 10, 10))).ToArray();
+    }
+
+    private static RoiFrame EmptyFrame()
+    {
+        byte[] buf = new byte[100 * 100 * 4];
+        return new RoiFrame("test", 0, buf, 100, 100, 100 * 4);
+    }
+
+    [Fact]
+    public void ReadDistance_TakesFirstNumberInCroppedRoi()
+    {
+        var ocr = new FakeOcr("▼", "638m", "12m");
+        double? m = PageActionExecutor.ReadDistance(
+            EmptyFrame(), ocr, [0.0, 0.0, 0.2, 0.2], new ReadoutDef { Pattern = @"\d+(?=m)" });
+        // ▼无数字被跳过,取第一行可解析的638
+        Assert.Equal(638, m);
+    }
+
+    [Fact]
+    public void ReadDistance_NoNumber_ReturnsNull()
+    {
+        var ocr = new FakeOcr("▼", "前往梦游茶话会");
+        double? m = PageActionExecutor.ReadDistance(
+            EmptyFrame(), ocr, [0.0, 0.0, 0.2, 0.2], new ReadoutDef { Pattern = @"\d+(?=m)" });
+        Assert.Null(m);
+    }
 }

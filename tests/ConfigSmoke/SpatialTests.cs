@@ -361,6 +361,183 @@ public class SpatialTests
         Assert.Equal("turn_right", MinimapSpatial.GridTurn(
             reading.TargetX ?? 0, reading.TargetY ?? 0, 30, 30, 250, 250));
     }
+
+    [Fact]
+    public void FindTargetRing_LocksLargestCompactRing()
+    {
+        RoiFrame frame = MakeFrame((buf, w) =>
+        {
+            Fill(buf, 40, 40, 50);
+            // 目标圈：浅青高饱和亮环，画成连通圆环
+            for (int y = 58; y <= 82; y++)
+            for (int x = 78; x <= 102; x++)
+            {
+                int dx = x - 90, dy = y - 70;
+                int d2 = dx * dx + dy * dy;
+                if (d2 >= 49 && d2 <= 121) { Set(buf, w, x, y, 132, 247, 255); }
+            }
+            // 远处小噪点，面积更小不应被选
+            for (int y = 200; y <= 203; y++)
+            for (int x = 220; x <= 223; x++) { Set(buf, w, x, y, 132, 247, 255); }
+        });
+
+        var band = new HsvBand(88, 98, 50, 160, 200, 255);
+        var ring = MinimapSpatial.FindTargetRing(frame, band, 0, 0, W, H);
+        Assert.NotNull(ring);
+        Assert.Equal(90, ring.Value.cx, precision: 3);
+        Assert.Equal(70, ring.Value.cy, precision: 3);
+    }
+
+    private static readonly HsvBand HsvGuideBand = new(10, 30, 90, 255, 120, 255);
+
+    private static void PaintGuide(byte[] buf, int x0, int y0, int x1, int y1)
+    {
+        for (int y = y0; y <= y1; y++)
+        {
+            for (int x = x0; x <= x1; x++)
+            {
+                Set(buf, W, x, y, 255, 217, 64);
+            }
+        }
+    }
+
+    [Fact]
+    public void FindGuideAnchor_PicksFarthestCluster()
+    {
+        var frame = MakeFrame((buf, w) =>
+        {
+            PaintGuide(buf, 40, 30, 60, 50);
+            PaintGuide(buf, 180, 40, 200, 60);
+            Set(buf, w, 50, 200, 40, 40, 40);
+        });
+        var anchor = MinimapSpatial.FindGuideAnchor(frame, HsvGuideBand, 0, 0, W, H, 50, 200);
+        Assert.True(anchor.found);
+        // 箭头在左下(50,200),右上簇(190,50)距离更远应被选中
+        Assert.InRange(anchor.cx, 180, 200);
+        Assert.InRange(anchor.cy, 40, 60);
+    }
+
+    [Fact]
+    public void FindGuideAnchor_NoYellow_ReturnsNotFound()
+    {
+        var frame = MakeFrame((buf, w) => { });
+        var anchor = MinimapSpatial.FindGuideAnchor(frame, HsvGuideBand, 0, 0, W, H, 120, 120);
+        Assert.False(anchor.found);
+    }
+
+    [Fact]
+    public void SteerErrDeg_RightSidePositive()
+    {
+        double err = MinimapSpatial.SteerErrDeg(190, 50, 120, 120);
+        Assert.InRange(err, 1, 180);
+    }
+
+    [Fact]
+    public void FindGuideAnchor_IgnoresClusterBehindArrow()
+    {
+        var frame = MakeFrame((buf, w) =>
+        {
+            PaintGuide(buf, 40, 40, 60, 60);
+            PaintGuide(buf, 40, 210, 60, 230);
+            Set(buf, w, 50, 120, 40, 40, 40);
+        });
+        var anchor = MinimapSpatial.FindGuideAnchor(frame, HsvGuideBand, 0, 0, W, H, 50, 120);
+        Assert.True(anchor.found);
+        Assert.InRange(anchor.cy, 40, 60);
+    }
+
+    [Fact]
+    public void SteerErrSignedDeg_RightPositiveLeftNegative()
+    {
+        Assert.InRange(MinimapSpatial.SteerErrSignedDeg(190, 50, 120, 120), 44, 46);
+        Assert.InRange(MinimapSpatial.SteerErrSignedDeg(50, 50, 120, 120), -46, -44);
+    }
+
+    [Fact]
+    public void RouteSignal_OnlyLRA()
+    {
+        Assert.Equal("A", MinimapSpatial.RouteSignal(0, 10));
+        Assert.Equal("A", MinimapSpatial.RouteSignal(-9.9, 10));
+        Assert.Equal("R", MinimapSpatial.RouteSignal(10.1, 10));
+        Assert.Equal("L", MinimapSpatial.RouteSignal(-10.1, 10));
+    }
+
+    [Fact]
+    public void RouteSignalByCx_OnlyLRA()
+    {
+        Assert.Equal("L", MinimapSpatial.RouteSignalByCx(100, 1920, 640));
+        Assert.Equal("A", MinimapSpatial.RouteSignalByCx(960, 1920, 640));
+        Assert.Equal("R", MinimapSpatial.RouteSignalByCx(1800, 1920, 640));
+    }
+
+    [Fact]
+    public void HeadingErrorDeg_SubtractsArrowHeading()
+    {
+        // 箭头朝上0度:目标在正上方偏差0,在右方偏差90度
+        Assert.Equal(0, MinimapSpatial.HeadingErrorDeg(120, 50, 120, 120, 0), 1);
+        Assert.Equal(90, MinimapSpatial.HeadingErrorDeg(190, 120, 120, 120, 0), 1);
+        // 箭头朝右90度:目标在正上方偏差负90度,这是相对屏幕上方算法的关键区别
+        Assert.Equal(-90, MinimapSpatial.HeadingErrorDeg(120, 50, 120, 120, 90), 1);
+    }
+
+    [Fact]
+    public void FindArrow_ReturnsHeadToTailHeading()
+    {
+        RoiFrame frame = MakeFrame((buf, w) =>
+        {
+            Fill(buf, 110, 110, 110);
+            PaintArrow(buf);
+        });
+
+        var arrow = MinimapSpatial.FindArrow(frame, new SpatialOptions());
+        Assert.NotNull(arrow);
+        Assert.InRange(arrow.Value.heading, -3.0, 3.0);
+        Assert.InRange(arrow.Value.ax, 115, 125);
+    }
+
+    [Fact]
+    public void FindArrowByTemplates_PicksBestDirection()
+    {
+        const int side = 24;
+        byte[] MakeTemplate(double deg)
+        {
+            byte[] t = new byte[side * side];
+            Array.Fill(t, (byte)40);
+            int cx = side / 2;
+            double a = deg * Math.PI / 180.0;
+            for (int d = 2; d <= 8; d++)
+            {
+                for (int k = -d / 2; k <= d / 2; k++)
+                {
+                    double rx = k * Math.Cos(a) - (-d) * Math.Sin(a);
+                    double ry = k * Math.Sin(a) + (-d) * Math.Cos(a);
+                    int px = cx + (int)Math.Round(rx), py = cx + (int)Math.Round(ry);
+                    if (px >= 0 && px < side && py >= 0 && py < side) { t[py * side + px] = 240; }
+                }
+            }
+            return t;
+        }
+        var templates = new List<(byte[], double)>();
+        foreach (double deg in new[] { 0.0, 90.0, 180.0, 270.0 }) { templates.Add((MakeTemplate(deg), deg)); }
+
+        byte[] buf = new byte[W * H * 4];
+        Fill(buf, 30, 30, 30);
+        for (int d = 2; d <= 8; d++)
+        {
+            for (int k = -d / 2; k <= d / 2; k++) { Set(buf, W, 130 + k, 130 - d, 240, 240, 240); }
+        }
+        var frame = new RoiFrame("t", 0, buf, W, H, W * 4);
+        var opts = new SpatialOptions(X0: 100, Y0: 100, X1: 160, Y1: 160)
+        {
+            ArrowTemplates = templates,
+            ArrowTemplateMinScore = 0.5
+        };
+
+        var hit = MinimapSpatial.FindArrowByTemplates(frame, opts);
+        Assert.NotNull(hit);
+        Assert.Equal(0, hit.Value.heading, 1);
+    }
+
 }
 
 // 转向自检:转向拍视角无响应连击到阈值判死，有响应或walk拍重置

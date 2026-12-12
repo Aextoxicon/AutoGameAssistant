@@ -18,10 +18,13 @@ public static class PageActionCompiler
 {
     public static PageActionCompileResult Compile(string json)
     {
+        string resolved;
+        try { resolved = GlobalSkillResolver.Resolve(json); }
+        catch (Exception e) { return PageActionCompileResult.Fail([$"全局技能资产解析失败: {e.Message}"]); }
         PageActionPlan? plan;
         try
         {
-            plan = AgaJson.ParsePageActionPlan(json);
+            plan = AgaJson.ParsePageActionPlan(resolved);
         }
         catch (JsonException e)
         {
@@ -244,11 +247,12 @@ public static class PageActionCompiler
         {
             PageActionStep step = steps[i];
             string at = $"{path}[{i}]";
-            if (step.Action is not ("click" or "click_any" or "click_at" or "click_if" or "close" or "press" or "back" or "next" or "wait" or "stop_if" or "skip_iteration_if" or "drag" or "mouse_move" or "walk_to" or "capture_label" or "click_label" or "click_template"))
+            if (step.Action is not ("click" or "click_any" or "click_at" or "click_if" or "close" or "press" or "back" or "next" or "wait" or "stop_if" or "skip_iteration_if" or "drag" or "mouse_move" or "walk_to" or "capture_label" or "click_label" or "click_template" or "turn_until_centered" or "tap_target" or "navigate_to"))
             {
                 errors.Add($"{at}.action 不支持: {step.Action}");
             }
-            if (step.Readout is not null)
+            // navigate_to用readout只取数值做分支,不要求value_min/value_max断言
+            if (step.Readout is not null && step.Action is not "navigate_to")
             {
                 if (step.ValueMin is null && step.ValueMax is null)
                 {
@@ -292,6 +296,50 @@ public static class PageActionCompiler
                 if (step.NavHoldMs is < 50 or > 5000)
                 {
                     errors.Add($"{at}.nav_hold_ms 必须在 50~5000");
+                }
+            }
+            if (step.Action == "navigate_to")
+            {
+                if (step.DistanceRoi is not { Length: 4 } || step.DistanceRoi.Any(v => v < 0 || v > 1)
+                    || step.DistanceRoi[2] <= 0 || step.DistanceRoi[3] <= 0)
+                {
+                    errors.Add($"{at}.distance_roi 必须是 0~1 的四个值[x,y,w,h]且w/h>0");
+                }
+                if (step.Readout is null)
+                {
+                    errors.Add($"{at}.navigate_to 需要 readout 提供距离正则");
+                }
+                else if (step.Readout.Scale < 0)
+                {
+                    errors.Add($"{at}.readout.scale 不能为负");
+                }
+                if (step.FarThresholdM <= 0)
+                {
+                    errors.Add($"{at}.far_threshold_m 必须大于0");
+                }
+                if (step.GuideRoi is not { Length: 4 } || step.GuideRoi.Any(v => v < 0))
+                {
+                    errors.Add($"{at}.guide_roi 必须是四个非负像素值[x0,y0,x1,y1]");
+                }
+                if (step.GuideBand is null)
+                {
+                    errors.Add($"{at}.navigate_to 需要 guide_band 提供黄线颜色");
+                }
+                if (step.WalkHoldMs is < 0 or > 5000)
+                {
+                    errors.Add($"{at}.walk_hold_ms 必须在 0~5000");
+                }
+                if (step.SteerDeadzoneDeg is < 0 or > 180)
+                {
+                    errors.Add($"{at}.steer_deadzone_deg 必须在 0~180");
+                }
+                if (step.RecognitionTimeoutMs is < 0 or > 10000)
+                {
+                    errors.Add($"{at}.recognition_timeout_ms 必须在 0~10000");
+                }
+                if (step.TurnMaxTicks is < 1 or > 3000)
+                {
+                    errors.Add($"{at}.turn_max_ticks 必须在 1~3000");
                 }
             }
             if (step.Action == "mouse_move")
@@ -455,8 +503,8 @@ public static class PageActionCompiler
             }
             if (step.IntervalMs > 0)
             {
-                if (step.Action is not ("press" or "next" or "click_at" or "capture_label" or "click_template")) { errors.Add($"{at}.interval_ms 仅支持 press/next/click_at/capture_label/click_template"); }
-                if (step.Action != "capture_label" && step.Action != "click_template" && step.Expect is null && step.ExpectAny.Count == 0) { errors.Add($"{at}.interval_ms 需要配合 expect 或 expect_any"); }
+                if (step.Action is not ("press" or "next" or "click_at" or "capture_label" or "click_template" or "turn_until_centered" or "tap_target")) { errors.Add($"{at}.interval_ms 仅支持 press/next/click_at/capture_label/click_template/turn_until_centered/tap_target"); }
+                if (step.Action is not ("capture_label" or "click_template" or "turn_until_centered" or "tap_target") && step.Expect is null && step.ExpectAny.Count == 0) { errors.Add($"{at}.interval_ms 需要配合 expect 或 expect_any"); }
             }
         }
     }

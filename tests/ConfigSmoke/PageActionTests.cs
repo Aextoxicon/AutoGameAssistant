@@ -470,6 +470,33 @@ public class PageActionTests
     }
 
     [Fact]
+    public void Compile_NavigateTo_RecognitionTimeout()
+    {
+        string Plan(int timeout) => $$"""
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "start_steps": [
+            { "action": "navigate_to",
+              "distance_roi": [0.04, 0.31, 0.06, 0.03],
+              "readout": { "pattern": "\\d+(?=m)" },
+              "far_threshold_m": 50,
+              "guide_band": { "h_min": 10, "h_max": 30, "s_min": 90, "s_max": 255, "v_min": 120, "v_max": 255 },
+              "guide_roi": [0, 0, 298, 298],
+              "recognition_timeout_ms": {{timeout}} }
+          ]
+        }
+        """;
+
+        PageActionCompileResult ok = PageActionCompiler.Compile(Plan(3000));
+        Assert.True(ok.Success, string.Join("; ", ok.Errors));
+        Assert.Equal(3000, ok.Plan!.StartSteps[0].RecognitionTimeoutMs);
+
+        PageActionCompileResult bad = PageActionCompiler.Compile(Plan(20000));
+        Assert.False(bad.Success);
+    }
+
+    [Fact]
     public void Compile_PressGapMs_DefaultsTo80()
     {
         const string json = """

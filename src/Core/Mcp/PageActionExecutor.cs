@@ -36,6 +36,12 @@ public sealed class PageActionExecutor
 
     public PageActionResult Run(PageActionPlan plan)
     {
+        using GlobalHotkey hotkey = new();
+        return RunCore(plan, hotkey);
+    }
+
+    private PageActionResult RunCore(PageActionPlan plan, GlobalHotkey hotkey)
+    {
         _globals = new GlobalClickTracker(plan.GlobalClicks.Count);
         _globalPixels = new GlobalPixelTracker(plan.GlobalPixels.Count);
         _globalKeys = new GlobalKeyTracker(plan.GlobalKeys.Count);
@@ -50,7 +56,11 @@ public sealed class PageActionExecutor
             return Fail(plan.Window, "focus_failed", 0, [], "窗口切不到前台");
         }
 
-        var injector = new Win32KeyInjector();
+        var injector = new Win32KeyInjector(emergencyCheck: () => hotkey.Triggered);
+        if (hotkey.Registered && Environment.GetEnvironmentVariable("AGA_TURN_TRACE") == "1")
+        {
+            Console.WriteLine("HOTKEY F12 registered (global)");
+        }
         if (!RunSteps(plan, plan.StartSteps, "start_steps", hwnd, injector, out PageStepStatus startStatus, out string error))
         {
             return Fail(plan.Window, "start_failed", 0, [], error);
@@ -619,6 +629,358 @@ public sealed class PageActionExecutor
         return true;
     }
 
+    // 持续转视角直到目标圈进入屏幕中间列，再执行plan指定的对准后按键
+    private static bool TurnUntilCentered(
+        PageActionPlan plan, PageActionStep step, IntPtr hwnd, IKeyInjector injector, out string error)
+    {
+        error = "";
+        int denom = step.CenterBand > 1 ? step.CenterBand : 3;
+        int dx = step.TurnDx != 0 ? step.TurnDx : 100;
+        int maxTicks = step.TurnMaxTicks > 0 ? step.TurnMaxTicks : 40;
+        int[] rv = step.TurnRoi is { Length: 4 } t ? t : step.TemplateRoi is { Length: 4 } r ? r : [60, 150, 1880, 760];
+        int rx0 = rv[0], ry0 = rv[1], rx1 = rv[2], ry1 = rv[3];
+        int interval = step.IntervalMs > 0 ? step.IntervalMs : 100;
+        HsvBand band = ToBand(step.RingBand) ?? ToBand(plan.Spatial?.TargetBand) ?? HsvBand.Cyan;
+
+        bool trace = Environment.GetEnvironmentVariable("AGA_TURN_TRACE") == "1";
+        int lastDir = -1;
+        bool centered = false;
+        double prevCx = -1;
+        // 每拍按刷新键会把追踪标记弹回边缘,故只在转向开始前按一次
+        if (!string.IsNullOrEmpty(step.RefreshKey) &&
+            !PressTimes(hwnd, step.RefreshKey, injector, 1, 0, out error)) { return false; }
+        Thread.Sleep(interval);
+        for (int tick = 0; tick < maxTicks; tick++)
+        {
+            RoiFrame frame = McpTools.CaptureFrame(plan.Window);
+            if (frame.Bgra.Length == 0) { error = "抓帧失败"; return false; }
+            double third = frame.Width / (double)denom;
+            double center = frame.Width / 2.0;
+            var ring = MinimapSpatial.FindTargetRing(frame, band, rx0, ry0, rx1, ry1);
+            bool hit = ring is not null;
+            double cx = ring?.cx ?? 0, cy = ring?.cy ?? 0;
+            if (hit)
+            {
+                if (trace) { Console.WriteLine($"TURN tick={tick} cx={cx:F0} cy={cy:F0} third={third:F0}"); }
+                if (cx >= third && cx <= frame.Width - third)
+                {
+                    centered = true;
+                    break;
+                }
+                // 转向步长大,圈一跳从一侧跨到另一侧,单帧采不到中间列;用相邻两拍跨越中心判定
+                if (prevCx >= 0 && ((prevCx < center && cx > center) || (prevCx > center && cx < center)))
+                {
+                    if (trace) { Console.WriteLine($"TURN cross tick={tick} {prevCx:F0}->{cx:F0}"); }
+                    centered = true;
+                    break;
+                }
+                prevCx = cx;
+                lastDir = cx < center ? -1 : 1;
+            }
+            else if (trace) { Console.WriteLine($"TURN tick={tick} no_ring"); }
+            if (!McpTools.MouseMove(hwnd, lastDir * Math.Abs(dx), 0, injector, out error)) { return false; }
+            Thread.Sleep(interval);
+        }
+
+        if (!centered) { error = "转向超时未进中间列"; return false; }
+        if (step.CenterKeys is { Length: > 0 } keys)
+        {
+            foreach (string key in keys)
+            {
+                if (!PressTimes(hwnd, key, injector, 1, 0, out error, step.CenterHoldMs)) { return false; }
+            }
+        }
+        return true;
+    }
+
+    // 抓帧识别视野目标圈,把圈心换算成屏幕坐标后用触屏连续点击,触发游戏自动对齐
+    private static bool TapTarget(
+        PageActionPlan plan, PageActionStep step, IntPtr hwnd, IKeyInjector injector, out string error)
+    {
+        error = "";
+        int[] rv = step.TurnRoi is { Length: 4 } t ? t : step.TemplateRoi is { Length: 4 } r ? r : [60, 150, 1880, 760];
+        HsvBand band = ToBand(step.RingBand) ?? ToBand(plan.Spatial?.TargetBand) ?? HsvBand.Cyan;
+        int times = step.TapTimes > 0 ? step.TapTimes : 2;
+        int maxTicks = step.TurnMaxTicks > 0 ? step.TurnMaxTicks : 1;
+        int interval = step.IntervalMs > 0 ? step.IntervalMs : 300;
+        bool trace = Environment.GetEnvironmentVariable("AGA_TURN_TRACE") == "1";
+
+        for (int tick = 0; tick < maxTicks; tick++)
+        {
+            if (!string.IsNullOrEmpty(step.RefreshKey) &&
+                !PressTimes(hwnd, step.RefreshKey, injector, 1, 0, out error)) { return false; }
+
+            RoiFrame frame = McpTools.CaptureFrame(plan.Window);
+            if (frame.Bgra.Length == 0) { error = "抓帧失败"; return false; }
+            var ring = MinimapSpatial.FindTargetRing(frame, band, rv[0], rv[1], rv[2], rv[3]);
+            if (ring is null) { error = "未识别到视野目标圈"; return false; }
+
+            double pctX = (double)ring.Value.cx / frame.Width;
+            double pctY = (double)ring.Value.cy / frame.Height;
+            if (trace) { Console.WriteLine($"TAP tick={tick} cx={ring.Value.cx:F0} cy={ring.Value.cy:F0} pct={pctX:F3},{pctY:F3} times={times}"); }
+            if (!new Win32FocusProbe().TryClientPoint(hwnd, pctX, pctY, out int sx, out int sy))
+            {
+                error = "目标圈pct转屏幕坐标失败";
+                return false;
+            }
+            if (!McpTools.TouchTapScreen(hwnd, sx, sy, times, injector, out error)) { return false; }
+            Thread.Sleep(interval);
+        }
+        return true;
+    }
+
+    // 读距离:裁剪数字区单独OCR,避开行首▼被整帧检测丢首位
+    internal static double? ReadDistance(
+        RoiFrame frame, IOcrSource ocr, IReadOnlyList<double>? roiPct, ReadoutDef def)
+    {
+        PixelRect r = roiPct is { Count: 4 }
+            ? PixelRect.FromPct(roiPct, frame.Width, frame.Height)
+            : PixelRect.Whole(frame.Width, frame.Height);
+        if (r.IsEmpty) { return null; }
+        IReadOnlyList<OcrLine> lines = ocr.Read(frame, new OcrReadSpec(null, r.X, r.Y, r.W, r.H));
+        return lines.Select(l => Readout.Parse(l.Text, def)).FirstOrDefault(v => v is not null);
+    }
+
+    // 读多方向箭头模板:目录内arrow-<deg>.gray,角度取文件名
+    private static IReadOnlyList<(byte[] Gray, double Deg)> LoadArrowTemplates(PlanSpatialOptions? spatial)
+    {
+        string? dir = spatial?.ArrowTemplatesDir;
+        if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) { return []; }
+        var list = new List<(byte[] Gray, double Deg)>();
+        foreach (string path in Directory.EnumerateFiles(dir, "arrow-*.gray"))
+        {
+            string name = Path.GetFileNameWithoutExtension(path);
+            string degPart = name["arrow-".Length..];
+            if (!double.TryParse(degPart, out double deg)) { continue; }
+            byte[] gray = File.ReadAllBytes(path);
+            int side = (int)Math.Sqrt(gray.Length);
+            if (side <= 0 || side * side != gray.Length) { continue; }
+            list.Add((gray, deg));
+        }
+        list.Sort((a, b) => a.Deg.CompareTo(b.Deg));
+        return list;
+    }
+
+    // 按距离分层导航:远走小地图黄线循线,近走视野青圈对准
+    private static bool NavigateTo(
+        PageActionPlan plan, PageActionStep step, IntPtr hwnd, IKeyInjector injector, out string error)
+    {
+        error = "";
+        int maxTicks = step.TurnMaxTicks > 0 ? step.TurnMaxTicks : 40;
+        double threshold = step.FarThresholdM > 0 ? step.FarThresholdM : 50;
+        int dx = step.TurnDx != 0 ? step.TurnDx : 100;
+        int recogTimeout = step.RecognitionTimeoutMs;
+        bool probe = Environment.GetEnvironmentVariable("AGA_NAV_PROBE") == "1";
+        bool fast = Environment.GetEnvironmentVariable("AGA_NAV_FAST") == "1";
+        int settleMs = int.TryParse(Environment.GetEnvironmentVariable("AGA_NAV_SETTLE_MS"), out int sm) && sm > 0 ? sm : 250;
+        if (int.TryParse(Environment.GetEnvironmentVariable("AGA_NAV_DX"), out int envDx) && envDx != 0)
+        {
+            dx = envDx;
+        }
+        if (int.TryParse(Environment.GetEnvironmentVariable("AGA_NAV_TICKS"), out int envTicks) && envTicks > 0)
+        {
+            maxTicks = envTicks;
+        }
+        int denom = step.CenterBand > 1 ? step.CenterBand : 3;
+        double deadzone = step.SteerDeadzoneDeg >= 0 ? step.SteerDeadzoneDeg : 25;
+        HsvBand guideBand = ToBand(step.GuideBand) ?? HsvBand.Cream;
+        HsvBand ringBand = ToBand(step.RingBand) ?? ToBand(plan.Spatial?.TargetBand) ?? HsvBand.Cyan;
+        int[] groi = step.GuideRoi is { Length: 4 } g ? g : [0, 0, 298, 298];
+        var arrowOpts = new SpatialOptions(
+            X0: groi[0], Y0: groi[1], X1: groi[0] + groi[2], Y1: groi[1] + groi[3])
+        {
+            ArrowBand = ToBand(plan.Spatial?.ArrowBand) ?? HsvBand.Cream,
+            ArrowTemplates = LoadArrowTemplates(plan.Spatial),
+            ArrowTemplateMinScore = plan.Spatial?.ArrowTemplateMinScore is > 0 and < 1
+                ? plan.Spatial.ArrowTemplateMinScore : 0.7
+        };
+        int[] nroi = step.TurnRoi is { Length: 4 } t
+            ? t : step.TemplateRoi is { Length: 4 } r ? r : [60, 150, 1880, 760];
+        ReadoutDef readout = step.Readout ?? new ReadoutDef { Pattern = @"\d+(?=m)" };
+        var ocr = new SimdOcrSource();
+        bool signal = Environment.GetEnvironmentVariable("AGA_NAV_SIGNAL") == "1";
+        bool trace = Environment.GetEnvironmentVariable("AGA_TURN_TRACE") == "1";
+        double arrowX = (groi[0] + groi[2]) / 2.0, arrowY = (groi[1] + groi[3]) / 2.0;
+        byte[]? prevSample = null;
+
+        for (int tick = 0; tick < maxTicks; tick++)
+        {
+            RoiFrame frame = McpTools.CaptureFrame(plan.Window);
+            if (frame.Bgra.Length == 0) { error = "抓帧失败"; return false; }
+            double? meters = ReadDistance(frame, ocr, step.DistanceRoi, readout);
+            string detail = "";
+            if (trace) { Console.WriteLine($"NAV tick={tick} m={meters?.ToString("F0") ?? "?"}"); }
+            if (!probe && meters is { } m && m <= 8)
+            {
+                if (!PressWalkCombo(hwnd, injector, step, out error)) { return false; }
+                return true;
+            }
+
+            bool far = meters is null || meters.Value > threshold;
+            var trueArrow = far ? MinimapSpatial.FindArrow(frame, arrowOpts) : null;
+            if (far)
+            {
+                var anchor = MinimapSpatial.FindGuideAnchor(
+                    frame, guideBand, groi[0], groi[1], groi[2], groi[3],
+                    trueArrow?.ax ?? arrowX, trueArrow?.ay ?? arrowY);
+                if (anchor.found)
+                {
+                    double err;
+                    string arrowText = "none";
+                    if (trueArrow is { } hitArrow)
+                    {
+                        err = MinimapSpatial.HeadingErrorDeg(anchor.cx, anchor.cy, hitArrow.ax, hitArrow.ay, hitArrow.heading);
+                        arrowText = $"{hitArrow.ax},{hitArrow.ay} h={hitArrow.heading:F0}";
+                    }
+                    else
+                    {
+                        err = MinimapSpatial.SteerErrSignedDeg(anchor.cx, anchor.cy, arrowX, arrowY);
+                    }
+                    detail = $"guide a={anchor.cx:F0},{anchor.cy:F0} err={err:F0} arrow={arrowText}";
+                    if (signal) { Console.WriteLine(MinimapSpatial.RouteSignal(err, deadzone)); }
+                    if (trace) { Console.WriteLine($"NAV {detail}"); }
+                    if (Math.Abs(err) > deadzone)
+                    {
+                        // 转向前确保游戏在前台,失焦时UIPI会丢弃鼠标/按键注入
+                        if (!EnsureForeground(hwnd, out error)) { return false; }
+                        // 全程整步:细步低于转向死区会推不动,反而卡在死区外
+                        int sd = err > 0 ? dx : -dx;
+                        if (!McpTools.MouseMove(hwnd, sd, 0, injector, out error)) { return false; }
+                        // 转完按一下W让角色朝向跟着更新,否则箭头朝向不变、再识别还是老偏差
+                        if (!probe && !PressTimes(hwnd, "W", injector, 1, 0, out error, step.CenterHoldMs)) { return false; }
+                        // 等画面转完稳定,否则抓帧撞上运动模糊读到乱朝向
+                        if (settleMs > 0) { Thread.Sleep(settleMs); }
+                    }
+                }
+                else if (signal) { Console.WriteLine("N"); }
+                else if (trace) { Console.WriteLine("NAV guide none"); }
+            }
+            else
+            {
+                var ring = MinimapSpatial.FindTargetRing(frame, ringBand, nroi[0], nroi[1], nroi[2], nroi[3]);
+                if (ring is not null)
+                {
+                    double third = frame.Width / (double)denom;
+                    double center = frame.Width / 2.0;
+                    double cx = ring.Value.cx;
+                    detail = $"ring cx={cx:F0} third={third:F0}";
+                    if (signal) { Console.WriteLine(MinimapSpatial.RouteSignalByCx(cx, frame.Width, third)); }
+                    if (trace) { Console.WriteLine($"NAV {detail}"); }
+                    if (cx < third || cx > frame.Width - third)
+                    {
+                        if (!EnsureForeground(hwnd, out error)) { return false; }
+                        int sd = cx < center ? -dx : dx;
+                        if (!McpTools.MouseMove(hwnd, sd, 0, injector, out error)) { return false; }
+                    }
+                }
+                else if (signal) { Console.WriteLine("N"); }
+                else if (trace) { Console.WriteLine("NAV ring none"); }
+            }
+
+            if (probe)
+            {
+                var probeRing = MinimapSpatial.FindTargetRing(frame, ringBand, nroi[0], nroi[1], nroi[2], nroi[3]);
+                string ringText = probeRing is { } pr ? pr.cx.ToString("F0") : "none";
+                bool isFg = new Win32FocusProbe().IsForeground(hwnd);
+                byte[] sample = new byte[256];
+                int stride = Math.Max(1, frame.Bgra.Length / sample.Length);
+                for (int k = 0; k < sample.Length; k++) { sample[k] = frame.Bgra.Span[k * stride]; }
+                int diff = 0;
+                if (prevSample is not null)
+                {
+                    for (int k = 0; k < sample.Length; k++)
+                    {
+                        if (Math.Abs(sample[k] - prevSample[k]) > 8) { diff++; }
+                    }
+                }
+                prevSample = sample;
+                if (trace) { Console.WriteLine($"PROBE tick={tick} m={meters?.ToString("F0") ?? "?"} dx={dx} ringCx={ringText} fg={isFg} diff={diff} {detail}"); }
+                if (!EnsureForeground(hwnd, out error)) { return false; }
+                if (tick == 0 && !PressTimes(hwnd, "W", injector, 1, 0, out error, 20)) { return false; }
+                if (!McpTools.MouseMove(hwnd, dx, 0, injector, out error)) { return false; }
+                Thread.Sleep(120);
+                continue;
+            }
+
+            // signal或快速模式跳过对准等待,让转+W再识别快速迭代
+            if (signal || fast) { continue; }
+
+            // 转向后重抓帧,远分支等箭头偏差进死区,近分支等目标圈进中间列,对准了才走
+            long recogDeadline = recogTimeout > 0 ? Environment.TickCount64 + recogTimeout : long.MaxValue;
+            bool aligned = false;
+            while (Environment.TickCount64 < recogDeadline)
+            {
+                RoiFrame next = McpTools.CaptureFrame(plan.Window);
+                if (next.Bgra.Length > 0 && next.Tick != frame.Tick)
+                {
+                    if (far)
+                    {
+                        var alignArrow = MinimapSpatial.FindArrow(next, arrowOpts);
+                        var anchor = MinimapSpatial.FindGuideAnchor(next, guideBand, groi[0], groi[1], groi[2], groi[3],
+                            alignArrow?.ax ?? arrowX, alignArrow?.ay ?? arrowY);
+                        if (anchor.found)
+                        {
+                            double err;
+                            string at = "arrow=none";
+                            if (alignArrow is { } hitA)
+                            {
+                                err = MinimapSpatial.HeadingErrorDeg(anchor.cx, anchor.cy, hitA.ax, hitA.ay, hitA.heading);
+                                at = $"arrow={hitA.ax},{hitA.ay} h={hitA.heading:F0}";
+                            }
+                            else
+                            {
+                                err = MinimapSpatial.SteerErrSignedDeg(anchor.cx, anchor.cy, arrowX, arrowY);
+                            }
+                            aligned = Math.Abs(err) <= deadzone;
+                            if (trace) { Console.WriteLine($"NAV align err={err:F0} dead={deadzone:F0} {at}"); }
+                        }
+                    }
+                    else
+                    {
+                        var ring = MinimapSpatial.FindTargetRing(next, ringBand, nroi[0], nroi[1], nroi[2], nroi[3]);
+                        if (ring is { } ringHit)
+                        {
+                            double third = next.Width / (double)denom;
+                            aligned = ringHit.cx >= third && ringHit.cx <= next.Width - third;
+                            if (trace) { Console.WriteLine($"NAV align cx={ringHit.cx:F0} third={third:F0}"); }
+                        }
+                    }
+                    if (aligned)
+                    {
+                        frame = next;
+                        break;
+                    }
+                }
+                Thread.Sleep(30);
+            }
+            if (trace) { Console.WriteLine($"NAV recog={(aligned ? "ok" : "timeout")}"); }
+            if (!aligned) { continue; }
+
+            if (!PressWalkCombo(hwnd, injector, step, out error)) { return false; }
+        }
+        if (probe) { return true; }
+        error = "导航超时未到达";
+        return false;
+    }
+
+    // 走位拍:对准后按center_keys顺序出招(W点按+MButton),没配则退回walk_key
+    private static bool PressWalkCombo(
+        IntPtr hwnd, IKeyInjector injector, PageActionStep step, out string error)
+    {
+        error = "";
+        if (step.CenterKeys is { Length: > 0 } keys)
+        {
+            foreach (string key in keys)
+            {
+                if (!PressTimes(hwnd, key, injector, 1, 0, out error, step.CenterHoldMs)) { return false; }
+            }
+            return true;
+        }
+        string walkKey = string.IsNullOrEmpty(step.WalkKey) ? "W" : step.WalkKey;
+        int hold = step.WalkHoldMs > 0 ? step.WalkHoldMs : 1200;
+        return PressTimes(hwnd, walkKey, injector, 1, 0, out error, hold);
+    }
+
     private static bool PressTimes(
         IntPtr hwnd,
         string key,
@@ -662,7 +1024,7 @@ public sealed class PageActionExecutor
                 if (page is not null && (page == step.SkipIfPage || step.SkipIfPages.Contains(page))) { return PageStepStatus.Continue; }
             }
         }
-        if (step.Action is "click" or "click_any" or "click_at" or "click_if" or "close" or "press" or "next" or "back" or "drag" or "mouse_move" or "click_label" or "click_template"
+        if (step.Action is "click" or "click_any" or "click_at" or "click_if" or "close" or "press" or "next" or "back" or "drag" or "mouse_move" or "click_label" or "click_template" or "turn_until_centered" or "navigate_to"
             && !EnsureForeground(hwnd, out error))
         {
             return PageStepStatus.Failed;
@@ -807,6 +1169,27 @@ public sealed class PageActionExecutor
         else if (step.Action == "click_template")
         {
             if (!ClickTemplate(plan, step, hwnd, injector, out error))
+            {
+                return PageStepStatus.Failed;
+            }
+        }
+        else if (step.Action == "turn_until_centered")
+        {
+            if (!TurnUntilCentered(plan, step, hwnd, injector, out error))
+            {
+                return PageStepStatus.Failed;
+            }
+        }
+        else if (step.Action == "tap_target")
+        {
+            if (!TapTarget(plan, step, hwnd, injector, out error))
+            {
+                return PageStepStatus.Failed;
+            }
+        }
+        else if (step.Action == "navigate_to")
+        {
+            if (!NavigateTo(plan, step, hwnd, injector, out error))
             {
                 return PageStepStatus.Failed;
             }

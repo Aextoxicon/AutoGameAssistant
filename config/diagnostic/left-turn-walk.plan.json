@@ -1,0 +1,15 @@
+{
+  "window": "异环  ",
+  "pages": { "gameplay": { "anchors": ["ESC"] } },
+  "start_steps": [
+    // 转视角前先按V激活追踪;青圈在左侧(222,582),左转约38度
+    { "action": "press", "key": "V", "wait_ms": 400 },
+    // mouse_move相对位移转视角,dx<0左转
+    { "action": "mouse_move", "dx": -200, "dy": 0, "wait_ms": 600 },
+    // 转完的固定操作:先W100ms再点中键,顺序不能反
+    { "action": "press", "key": "W", "hold_ms": 100, "wait_ms": 200 },
+    { "action": "press", "key": "MButton", "wait_ms": 400 },
+    // 再走5秒
+    { "action": "press", "key": "W", "hold_ms": 5000, "wait_ms": 500 }
+  ]
+}

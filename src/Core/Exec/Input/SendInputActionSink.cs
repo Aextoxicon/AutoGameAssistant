@@ -144,6 +144,9 @@ public interface IKeyInjector
 
     // 按住左键从A拖到B，ms为总时长，默认不支持
     bool SendDrag(int x1, int y1, int x2, int y2, int ms) => false;
+
+    // Windows触屏注入:屏幕绝对坐标连续点击times次，默认不支持
+    bool SendTouchTap(int screenX, int screenY, int times) => false;
 }
 
 public interface IFocusProbe
@@ -371,8 +374,35 @@ internal sealed class Win32KeyInjector : IKeyInjector
 
     public bool Available => OperatingSystem.IsWindows();
 
+    private readonly IFocusProbe _probe;
+    private readonly Func<bool>? _emergencyCheck;
+    private bool _disarmed;
+
+    public Win32KeyInjector(IFocusProbe? probe = null, Func<bool>? emergencyCheck = null)
+    {
+        _probe = probe ?? new Win32FocusProbe();
+        _emergencyCheck = emergencyCheck;
+    }
+
+    // 输入边界统一检查F12,按下后单向拒绝后续输入,恢复要重开进程
+    private bool Ready()
+    {
+        if (_disarmed) { return false; }
+        if ((_emergencyCheck?.Invoke() ?? false) || _probe.IsHeld(SendInputActionSink.EmergencyStopKey))
+        {
+            _disarmed = true;
+            if (Environment.GetEnvironmentVariable("AGA_TURN_TRACE") == "1")
+            {
+                Console.WriteLine("EMERGENCY F12 held, input disarmed");
+            }
+            return false;
+        }
+        return true;
+    }
+
     public bool Send(int vk, int holdMs, int burst)
     {
+        if (!Ready()) { return false; }
         for (int i = 0; i < burst; i++)
         {
             if (i > 0) { Thread.Sleep(30); }
@@ -399,6 +429,7 @@ internal sealed class Win32KeyInjector : IKeyInjector
     // 绝对坐标按虚拟桌面换算，多显示器下只算主屏会点偏
     public bool SendClick(int screenX, int screenY)
     {
+        if (!Ready()) { return false; }
         int left = GetSystemMetrics(SmXVirtualScreen);
         int top = GetSystemMetrics(SmYVirtualScreen);
         int width = Math.Max(1, GetSystemMetrics(SmCxVirtualScreen));
@@ -423,6 +454,7 @@ internal sealed class Win32KeyInjector : IKeyInjector
     // 绝对坐标拖动，先移到A再按下，分步移到B后松开，让游戏识别为拖拽而非点击
     public bool SendDrag(int x1, int y1, int x2, int y2, int ms)
     {
+        if (!Ready()) { return false; }
         int left = GetSystemMetrics(SmXVirtualScreen);
         int top = GetSystemMetrics(SmYVirtualScreen);
         int width = Math.Max(1, GetSystemMetrics(SmCxVirtualScreen));
@@ -482,7 +514,7 @@ internal sealed class Win32KeyInjector : IKeyInjector
     }
 
     public bool SendMiddleClick() =>
-        SendMouseButton(MouseEventMiddleDown) && SleepThenMiddleUp();
+        Ready() && SendMouseButton(MouseEventMiddleDown) && SleepThenMiddleUp();
 
     private static bool SleepThenMiddleUp()
     {
@@ -492,7 +524,7 @@ internal sealed class Win32KeyInjector : IKeyInjector
 
     // 先按下再逆序松开，两次SendInput之间保持holdMs
     public bool SendHeld(int[] vks, int holdMs) =>
-        HoldKeys(vks, holdMs, phase => SendHeldPhase(vks, phase), Thread.Sleep);
+        Ready() && HoldKeys(vks, holdMs, phase => SendHeldPhase(vks, phase), Thread.Sleep);
 
     // 拆成两拍是为了让保持时间落在按下与松开之间，提交后等待不改变实际按键时长
     internal static bool HoldKeys(int[] vks, int holdMs, Func<int, bool> sendPhase, Action<int> sleep)
@@ -525,6 +557,7 @@ internal sealed class Win32KeyInjector : IKeyInjector
     // 相对位移，dx/dy为像素增量，不归一化到虚拟桌面
     public bool SendMouseMove(int dx, int dy)
     {
+        if (!Ready()) { return false; }
         var inputs = new Input[1];
         inputs[0].Type = InputMouse;
         inputs[0].Union.Mouse = new MouseInput { Dx = dx, Dy = dy, Flags = MouseEventMove };
@@ -534,6 +567,7 @@ internal sealed class Win32KeyInjector : IKeyInjector
     // mouseData按DWORD传出，负值按位转成无符号保留补码，SendInput内部按有符号解释
     public bool SendScroll(int delta, int times)
     {
+        if (!Ready()) { return false; }
         for (int i = 0; i < times; i++)
         {
             if (i > 0) { Thread.Sleep(30); }
@@ -552,6 +586,140 @@ internal sealed class Win32KeyInjector : IKeyInjector
     }
 
     private const uint InputMouse = 0;
+
+    // 触屏注入:屏幕绝对坐标,down/up成对,两次点击间留间隔
+    private const uint PointerTypeTouch = 2;
+    private const uint PointerFlagHover = 0x00020002; // UPDATE | INRANGE
+    private const uint PointerFlagDown = 0x00010006; // DOWN | INRANGE | INCONTACT
+    private const uint PointerFlagUp = 0x00040000;
+    private const uint TouchFeedbackDefault = 1;
+    private const uint TouchMaskContactArea = 0x00000001;
+
+    private static bool _touchReady;
+
+    public bool SendTouchTap(int screenX, int screenY, int times)
+    {
+        if (!Ready()) { return false; }
+        if (!_touchReady)
+        {
+            if (!InitializeTouchInjection(1, TouchFeedbackDefault))
+            {
+                if (Environment.GetEnvironmentVariable("AGA_TURN_TRACE") == "1")
+                {
+                    Console.WriteLine($"TOUCH init failed err={GetLastError()}");
+                }
+                return false;
+            }
+            _touchReady = true;
+            if (Environment.GetEnvironmentVariable("AGA_TURN_TRACE") == "1")
+            {
+                Console.WriteLine($"TOUCH digitizer=0x{GetSystemMetrics(94):X} maxtouch={GetSystemMetrics(95)} struct={Marshal.SizeOf<PointerTouchInfo>()} xy={screenX},{screenY}");
+            }
+        }
+
+        if (!SendTouchContact(screenX, screenY, PointerFlagHover)) { return false; }
+        for (int i = 0; i < Math.Max(1, times); i++)
+        {
+            if (i > 0) { Thread.Sleep(80); }
+            if (!SendTouchContact(screenX, screenY, PointerFlagDown)) { return false; }
+            Thread.Sleep(40);
+            if (!SendTouchContact(screenX, screenY, PointerFlagUp)) { return false; }
+        }
+
+        return true;
+    }
+
+    private static uint _touchFrameId;
+
+    private static bool SendTouchContact(int x, int y, uint flags)
+    {
+        var pt = new TouchPoint { X = x, Y = y };
+        var rect = new TouchRect { Left = x - 5, Top = y - 5, Right = x + 5, Bottom = y + 5 };
+        var info = new PointerTouchInfo
+        {
+            Pointer = new PointerInfo
+            {
+                PointerType = PointerTypeTouch,
+                PointerId = 1,
+                FrameId = ++_touchFrameId,
+                PointerFlags = flags,
+                PixelLocation = pt,
+                PixelLocationRaw = pt,
+                HistoryCount = 1
+            },
+            TouchMask = TouchMaskContactArea,
+            Contact = rect,
+            ContactRaw = rect,
+            Pressure = 512
+        };
+        if (!InjectTouchInput(1, ref info))
+        {
+            if (Environment.GetEnvironmentVariable("AGA_TURN_TRACE") == "1")
+            {
+                Console.WriteLine($"TOUCH inject failed err={GetLastError()} flags=0x{flags:X}");
+            }
+            return false;
+        }
+        return true;
+    }
+
+    [DllImport("user32", SetLastError = true)]
+    private static extern bool InitializeTouchInjection(uint maxCount, uint feedbackMode);
+
+    [DllImport("user32", SetLastError = true)]
+    private static extern bool InjectTouchInput(uint count, ref PointerTouchInfo contacts);
+
+    [DllImport("kernel32")]
+    private static extern uint GetLastError();
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TouchPoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TouchRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PointerInfo
+    {
+        public uint PointerType;
+        public uint PointerId;
+        public uint FrameId;
+        public uint PointerFlags;
+        public IntPtr SourceDevice;
+        public IntPtr WindowTarget;
+        public TouchPoint PixelLocation;
+        public TouchPoint HimetricLocation;
+        public TouchPoint PixelLocationRaw;
+        public TouchPoint HimetricLocationRaw;
+        public uint Time;
+        public uint HistoryCount;
+        public int InputData;
+        public uint KeyStates;
+        public ulong PerformanceCount;
+        public uint ButtonChangeType;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PointerTouchInfo
+    {
+        public PointerInfo Pointer;
+        public uint TouchFlags;
+        public uint TouchMask;
+        public TouchRect Contact;
+        public TouchRect ContactRaw;
+        public uint Orientation;
+        public uint Pressure;
+    }
 
     private bool SendOne(int vk, int holdMs) => SendHeld([vk], holdMs);
 

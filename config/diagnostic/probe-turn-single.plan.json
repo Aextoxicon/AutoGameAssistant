@@ -1,0 +1,9 @@
+{
+  "window": "异环  ",
+  "pages": { "gameplay": { "anchors": ["前往梦游茶话会", "ESC"] } },
+  "start_steps": [
+    { "action": "press", "key": "V", "wait_ms": 800 },
+    { "action": "mouse_move", "dx": 177, "wait_ms": 1200 }
+  ],
+  "loop": { "page": "gameplay", "steps": [ { "action": "stop_if", "anchor": "前往梦游茶话会" } ] }
+}

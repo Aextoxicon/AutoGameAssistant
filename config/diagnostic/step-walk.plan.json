@@ -1,0 +1,9 @@
+{
+  "window": "异环  ",
+  "pages": { "gameplay": { "anchors": ["ESC"] } },
+  "start_steps": [
+    // 每段先按V激活追踪,再走5秒,跑完重查距离决定下一段
+    { "action": "press", "key": "V", "wait_ms": 400 },
+    { "action": "press", "key": "W", "hold_ms": 5000, "wait_ms": 500 }
+  ]
+}

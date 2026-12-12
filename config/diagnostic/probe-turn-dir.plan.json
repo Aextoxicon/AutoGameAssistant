@@ -1,0 +1,9 @@
+{
+  "window": "异环  ",
+  "pages": { "gameplay": { "anchors": ["ESC"] } },
+  "start_steps": [
+    { "action": "turn_until_centered", "center_band": 2, "turn_dx": 600, "turn_max_ticks": 12,
+      "turn_roi": [60, 150, 1880, 760], "interval_ms": 100,
+      "ring_band": { "h_min": 88, "h_max": 98, "s_min": 50, "s_max": 160, "v_min": 200, "v_max": 255 } }
+  ]
+}

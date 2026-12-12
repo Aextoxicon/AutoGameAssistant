@@ -1,0 +1,6 @@
+{
+  "window": "异环  ",
+  "pages": { "gameplay": { "anchors": ["ESC"] } },
+  "start_steps": [ { "action": "press", "key": "V", "wait_ms": 600 } ],
+  "loop": { "page": "gameplay", "max_iterations": 1, "steps": [ { "action": "stop_if", "anchor": "ESC" } ] }
+}

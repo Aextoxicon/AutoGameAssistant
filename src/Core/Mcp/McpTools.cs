@@ -330,6 +330,26 @@ public static class McpTools
         return true;
     }
 
+    // 屏幕绝对坐标触屏点击,times次
+    public static bool TouchTapScreen(
+        IntPtr hwnd,
+        int screenX,
+        int screenY,
+        int times,
+        IKeyInjector injector,
+        out string error)
+    {
+        error = "";
+        if (!injector.SendTouchTap(screenX, screenY, times))
+        {
+            error = "触屏注入失败";
+            return false;
+        }
+
+        WindowObservationService.Invalidate(hwnd);
+        return true;
+    }
+
     // verb→key_map→SendInput，keyMap为null时只按verb名直发（单字符键）
     public static bool Press(
         string title,

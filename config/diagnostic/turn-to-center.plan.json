@@ -1,0 +1,11 @@
+{
+  "window": "异环  ",
+  "pages": { "gameplay": { "anchors": ["ESC"] } },
+  "start_steps": [
+    // 异环特化值全放config:青圈颜色/刷新键/对准后按键;核心代码保持通用
+    { "action": "turn_until_centered", "center_band": 3, "turn_dx": 250, "turn_max_ticks": 90,
+      "turn_roi": [240, 80, 1880, 760], "interval_ms": 100,
+      "ring_band": { "h_min": 88, "h_max": 98, "s_min": 50, "s_max": 160, "v_min": 200, "v_max": 255 },
+      "refresh_key": "V", "center_keys": ["W", "MButton"], "center_hold_ms": 100 }
+  ]
+}

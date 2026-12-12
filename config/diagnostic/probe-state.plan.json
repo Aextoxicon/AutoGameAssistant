@@ -1,0 +1,8 @@
+{
+  "window": "异环  ",
+  "pages": { "gameplay": { "anchors": ["ESC"] } },
+  "start_steps": [
+    { "action": "mouse_move", "dx": 1, "dy": 1 }
+  ],
+  "loop": { "page": "gameplay", "max_iterations": 1, "steps": [ { "action": "stop_if", "anchor": "ESC" } ] }
+}

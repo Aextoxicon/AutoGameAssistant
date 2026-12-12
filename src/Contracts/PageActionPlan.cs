@@ -24,6 +24,11 @@ public sealed class PlanSpatialOptions
     public int[]? Roi { get; set; }
     public PlanHsvBand? ArrowBand { get; set; }
     public PlanHsvBand? TargetBand { get; set; }
+    // 多方向箭头模板目录:含arrow-<deg>.gray与manifest.json
+    public string? ArrowTemplatesDir { get; set; }
+    public int[]? ArrowTemplateSize { get; set; }
+    public double ArrowTemplateMinScore { get; set; } = 0.7;
+    public int[]? ArrowTemplateAngles { get; set; }
     // 主画面目标标记:模板匹配灰度图，roi限定搜索区避开小地图与头像
     public string? MarkerTemplate { get; set; }
     public int[]? MarkerTemplateSize { get; set; }
@@ -151,6 +156,31 @@ public sealed class PageActionStep
     public int[]? OptionTemplateRoi { get; set; }
     public double OptionMinScore { get; set; } = 0.7;
     public string OptionKey { get; set; } = "F";
+
+    // turn_until_centered:持续转视角直到目标圈进入屏幕中间列,再执行对准后按键;颜色与按键全由plan给出
+    public int CenterBand { get; set; } = 1; // 中间列宽度比例的分母:1/3屏宽居中
+    public int TurnDx { get; set; } = 100; // 每拍转向像素
+    public int TurnMaxTicks { get; set; } = 40;
+    public int[]? TurnRoi { get; set; } // 青圈搜索ROI(像素)
+    public PlanHsvBand? RingBand { get; set; } // 目标圈颜色,空则用spatial.target_band
+    public string RefreshKey { get; set; } = ""; // 转向前刷新追踪的键,空则不按
+    public string[]? CenterKeys { get; set; } // 对准后依次按的键
+    public int CenterHoldMs { get; set; } // 对准后各键按住时长,0用默认20ms
+
+    // tap_target:抓帧识别视野目标圈,用Windows触屏在圈心连续点击TapTimes次,触发游戏自动对齐
+    public int TapTimes { get; set; } = 2;
+
+    // navigate_to:按距离分层导航,>far_threshold_m走小地图黄线循线,否则走视野青圈对准
+    // 数字区pct(避开行首▼干扰),正则用readout,颜色刻度H0~179/SV0~255
+    public double[]? DistanceRoi { get; set; }
+    public double FarThresholdM { get; set; } = 50;
+    public PlanHsvBand? GuideBand { get; set; }
+    public int[]? GuideRoi { get; set; }
+    public string WalkKey { get; set; } = "W";
+    public int WalkHoldMs { get; set; } = 1200;
+    public double SteerDeadzoneDeg { get; set; } = 25;
+    // 转向后等重新抓帧并识别方向的超时,0表示必须识别出来才走
+    public int RecognitionTimeoutMs { get; set; } = 2000;
 
     // walk_to按小地图闭环走位:转向与前进交替，直到接近目标或停滞
     public double NavGain { get; set; } = 0.10;

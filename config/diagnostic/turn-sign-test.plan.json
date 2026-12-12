@@ -1,0 +1,9 @@
+{
+  "window": "异环  ",
+  "pages": { "gameplay": { "anchors": ["ESC"] } },
+  "start_steps": [
+    // 符号实验:只按V+右移200,不走路,抓帧看青圈往哪移
+    { "action": "press", "key": "V", "wait_ms": 400 },
+    { "action": "mouse_move", "dx": 200, "dy": 0, "wait_ms": 600 }
+  ]
+}

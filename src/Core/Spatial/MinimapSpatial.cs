@@ -42,6 +42,9 @@ public sealed record SpatialOptions(
 {
     public HsvBand ArrowBand { get; init; } = HsvBand.Cream;
     public HsvBand TargetBand { get; init; } = HsvBand.Cyan;
+    // 多方向箭头模板(灰度字节+朝向角)
+    public IReadOnlyList<(byte[] Gray, double Deg)> ArrowTemplates { get; init; } = [];
+    public double ArrowTemplateMinScore { get; init; } = 0.7;
     public byte[]? MarkerTemplate { get; init; }
     public int MarkerTemplateW { get; init; } = 34;
     public int MarkerTemplateH { get; init; } = 34;
@@ -149,7 +152,118 @@ public static class MinimapSpatial
         return new SpatialReading(0, null, null, 0, null, (int)Math.Round(score * 1000), "marker", 0, 0, cx, cy);
     }
 
-    private static (int ax, int ay, double heading)? FindArrow(RoiFrame frame, SpatialOptions o)
+    // 在主画面里找指定颜色的目标圈:双环裂解成邻近碎块,按近邻合并取最大紧凑簇质心
+    public static (double cx, double cy)? FindTargetRing(
+        RoiFrame frame, HsvBand band, int x0, int y0, int x1, int y1, int minArea = 12, double mergeDist = 60, int maxBox = 55)
+    {
+        var found = VisionNative.Components(frame.Bgra, frame.Width, frame.Height, frame.Stride,
+            x0, y0, x1 - x0, y1 - y0, band, minArea, 48);
+        var comps = new List<(int n, int minX, int minY, int maxX, int maxY, long sx, long sy)>();
+        foreach (NativeComponent c in found)
+        {
+            if (c.MaxX - c.MinX + 1 > maxBox || c.MaxY - c.MinY + 1 > maxBox) { continue; }
+            comps.Add((c.Area, c.MinX, c.MinY, c.MaxX, c.MaxY,
+                (long)Math.Round(c.Cx * c.Area), (long)Math.Round(c.Cy * c.Area)));
+        }
+        if (comps.Count == 0) { return null; }
+
+        int[] parent = Enumerable.Range(0, comps.Count).ToArray();
+        static int Root(int[] p, int i)
+        {
+            while (p[i] != i) { p[i] = p[p[i]]; i = p[i]; }
+            return i;
+        }
+        for (int i = 0; i < comps.Count; i++)
+        {
+            for (int j = i + 1; j < comps.Count; j++)
+            {
+                var a = comps[i]; var b = comps[j];
+                double dx = Math.Max(0, Math.Max(a.minX - b.maxX, b.minX - a.maxX));
+                double dy = Math.Max(0, Math.Max(a.minY - b.maxY, b.minY - a.maxY));
+                if (dx * dx + dy * dy <= mergeDist * mergeDist)
+                {
+                    parent[Root(parent, j)] = Root(parent, i);
+                }
+            }
+        }
+
+        var groups = new Dictionary<int, (int n, int minX, int minY, int maxX, int maxY, long sx, long sy)>();
+        for (int i = 0; i < comps.Count; i++)
+        {
+            int root = Root(parent, i);
+            var c = comps[i];
+            if (!groups.TryGetValue(root, out var g)) { g = c; }
+            else
+            {
+                g = (g.n + c.n, Math.Min(g.minX, c.minX), Math.Min(g.minY, c.minY),
+                     Math.Max(g.maxX, c.maxX), Math.Max(g.maxY, c.maxY), g.sx + c.sx, g.sy + c.sy);
+            }
+            groups[root] = g;
+        }
+
+        double bestScore = double.NegativeInfinity;
+        (double x, double y) best = (0, 0);
+        foreach (var g in groups.Values)
+        {
+            int bw = g.maxX - g.minX + 1, bh = g.maxY - g.minY + 1;
+            if (Math.Max(bw, bh) > maxBox + mergeDist) { continue; }
+            double score = g.n;
+            if (score > bestScore) { bestScore = score; best = ((double)g.sx / g.n, (double)g.sy / g.n); }
+        }
+        return double.IsNegativeInfinity(bestScore) ? null : best;
+    }
+
+    // 循线锚点:只取玩家前方的黄线簇,排除穿过玩家延伸到身后的那段,否则最远簇恒在身后导致一直掉头
+    public static (bool found, double cx, double cy) FindGuideAnchor(
+        RoiFrame frame, HsvBand band, int x0, int y0, int x1, int y1,
+        double arrowX, double arrowY, int minPixels = 150, int maxBox = 200,
+        double forwardTolerance = 15)
+    {
+        var found = VisionNative.Components(frame.Bgra, frame.Width, frame.Height, frame.Stride,
+            x0, y0, x1 - x0, y1 - y0, band, minPixels, 64);
+        double bestDist = double.NegativeInfinity;
+        double bcx = 0, bcy = 0;
+        foreach (NativeComponent c in found)
+        {
+            int bw = c.MaxX - c.MinX + 1, bh = c.MaxY - c.MinY + 1;
+            if (Math.Max(bw, bh) > maxBox) { continue; }
+            if (c.Cy > arrowY + forwardTolerance) { continue; }
+            double ddx = c.Cx - arrowX, ddy = c.Cy - arrowY;
+            double dist = Math.Sqrt(ddx * ddx + ddy * ddy);
+            if (dist > bestDist)
+            {
+                bestDist = dist;
+                bcx = c.Cx;
+                bcy = c.Cy;
+            }
+        }
+        return double.IsNegativeInfinity(bestDist) ? (false, 0, 0) : (true, bcx, bcy);
+    }
+
+    // 锚点相对玩家位置的方位角:0为正上(前),顺时针为正,供循线转向用
+    public static double SteerErrDeg(double anchorX, double anchorY, double arrowX, double arrowY) =>
+        DegOf(anchorX - arrowX, anchorY - arrowY);
+
+    // 有符号循线误差:正为右,负为左,范围负180到正180,便于对称死区判定
+    public static double SteerErrSignedDeg(double anchorX, double anchorY, double arrowX, double arrowY) =>
+        Wrap(DegOf(anchorX - arrowX, anchorY - arrowY));
+
+    // 真朝向循线误差:锚点方位减去小箭头朝向,正为右,范围负180到正180
+    public static double HeadingErrorDeg(double anchorX, double anchorY, int arrowX, int arrowY, double heading) =>
+        Wrap(DegOf(anchorX - arrowX, anchorY - arrowY) - heading);
+
+    // 循线方向信号:正偏差右转R,负偏差左转L,进死区A
+    public static string RouteSignal(double err, double deadzone) =>
+        Math.Abs(err) <= deadzone ? "A" : err > 0 ? "R" : "L";
+
+    // 视野目标圈方向信号:圈在中间列A,偏左L,偏右R
+    public static string RouteSignalByCx(double cx, double width, double third) =>
+        cx < third ? "L" : cx > width - third ? "R" : "A";
+
+    public static (int ax, int ay, double heading)? FindArrow(RoiFrame frame, SpatialOptions o)
+        => FindArrowByColor(frame, o) ?? FindArrowByTemplates(frame, o);
+
+    private static (int ax, int ay, double heading)? FindArrowByColor(RoiFrame frame, SpatialOptions o)
     {
         var found = VisionNative.Components(frame.Bgra, frame.Width, frame.Height, frame.Stride,
             o.X0, o.Y0, o.X1 - o.X0, o.Y1 - o.Y0, o.ArrowBand, 8, 32);
@@ -172,8 +286,27 @@ public static class MinimapSpatial
         double hdx = head.cx - tail.cx, hdy = head.cy - tail.cy;
         double dist = Math.Sqrt(hdx * hdx + hdy * hdy);
         if (dist < 3 || dist > 30) { return null; }
-
         return ((int)Math.Round(head.cx), (int)Math.Round(head.cy), DegOf(hdx, hdy));
+    }
+
+    // 多方向模板匹配:逐张匹配取最高分,得分即朝向;颜色带抓不到箭头时兜底
+    public static (int ax, int ay, double heading)? FindArrowByTemplates(RoiFrame frame, SpatialOptions o)
+    {
+        if (o.ArrowTemplates.Count == 0) { return null; }
+        int tw = (int)Math.Sqrt(o.ArrowTemplates[0].Gray.Length);
+        int th = tw;
+        if (tw <= 0 || tw * th != o.ArrowTemplates[0].Gray.Length) { return null; }
+        double bestScore = o.ArrowTemplateMinScore;
+        (int x, int y, double deg)? best = null;
+        foreach (var (gray, deg) in o.ArrowTemplates)
+        {
+            if (!VisionNative.Match(frame.Bgra, frame.Width, frame.Height, frame.Stride, gray, tw, th,
+                    o.X0, o.Y0, o.X1 - o.X0, o.Y1 - o.Y0, bestScore,
+                    out double cx, out double cy, out double score)) { continue; }
+            bestScore = score;
+            best = ((int)Math.Round(cx), (int)Math.Round(cy), deg);
+        }
+        return best;
     }
 
     private static bool TryCentroidCyan(RoiFrame frame, SpatialOptions o, out double cx, out double cy)

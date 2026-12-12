@@ -1,26 +1,24 @@
 {
+  "meta": { "genre": "Gacha", "features": ["minimap"] },
+  "skills": ["minimap-navigation"],
   "window": "异环  ",
   "pages": {
     "gameplay": { "anchors": ["按下进行追踪", "继续寻找黑羽", "ESC"] }
   },
   "global_keys": [
-    // 检测到"时间系统"界面先按Esc关掉,再继续走;cooldown防连按抖屏
+    // 检测到“时间系统”界面先按Esc关掉,再继续走;cooldown防连按抖屏
     { "anchors": ["时间系统"], "key": "Esc", "cooldown_ms": 2000 }
   ],
-  "spatial": {
-    "roi": [30, 30, 250, 250],
-    "arrow_band": { "h_min": 15, "h_max": 35, "s_min": 60, "s_max": 160, "v_min": 220, "v_max": 255 },
-    "target_band": { "h_min": 80, "h_max": 105, "s_min": 90, "s_max": 255, "v_min": 140, "v_max": 255 },
-    // 主画面双环标记:灰度模板匹配(TM_CCOEFF_NORMED抗光照),roi限定主画面避开小地图与头像
-    "marker_template": "config/nte/marker-template.gray",
-    "marker_template_size": [34, 34],
-    "marker_min_score": 0.45,
-    "marker_roi": [150, 300, 1500, 950],
-    "ground_bands": []
-  },
   "start_steps": [
-    { "action": "press", "key": "V", "wait_ms": 1500 },
-    // 主画面标记模式:按屏幕九宫格转向,左列左转/右列右转/中列下格掉头/中列上两格直走
-    { "action": "walk_to", "key": "W", "nav_auto_gain": false, "nav_ticks": 120, "nav_hold_ms": 800, "nav_arrive_px": 8, "nav_stall_ticks": 10, "nav_turn_settle_ms": 500, "nav_gap_ms": 200 }
+    // 起手按V激活追踪,再按W让载具动起来
+    { "action": "press", "key": "V", "wait_ms": 400 },
+    { "action": "press", "key": "W", "wait_ms": 200 },
+    // 小地图资产由minimap-navigation技能注入;这里只留游戏专属参数
+    { "action": "navigate_to",
+      "far_threshold_m": 50,
+      "turn_roi": [200, 80, 1880, 900],
+      "center_band": 3, "turn_dx": 250, "turn_max_ticks": 40,
+      "walk_key": "W", "walk_hold_ms": 20, "steer_deadzone_deg": 10, "recognition_timeout_ms": 2000,
+      "center_keys": ["MButton", "W"], "center_hold_ms": 20 }
   ]
 }

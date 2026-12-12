@@ -403,11 +403,43 @@ public class SendInputActionSinkTests
         Assert.Equal("emergency_stop", sink.LastRefusal);
         Assert.True(sink.Disarmed);
 
-        // 松开也不恢复
         probe.Held = 0;
         Assert.False(sink.Emit(new ActionIntent("confirm", 80)));
         Assert.Equal("emergency_stop", sink.LastRefusal);
         Assert.Empty(injector.Sent);
+    }
+
+    [Fact]
+    public void Win32KeyInjector_F12Held_RefusesAllInputAndStaysDisarmed()
+    {
+        FakeProbe probe = new() { Held = SendInputActionSink.EmergencyStopKey };
+        Win32KeyInjector injector = new(probe);
+
+        Assert.False(injector.Send(0x57, 80, 1));
+        Assert.False(injector.SendMouseMove(100, 0));
+        Assert.False(injector.SendMiddleClick());
+        Assert.False(injector.SendScroll(120, 1));
+        Assert.False(injector.SendClick(10, 10));
+        Assert.False(injector.SendDrag(10, 10, 20, 20, 100));
+        Assert.False(injector.SendHeld([0x57], 80));
+        Assert.False(injector.SendTouchTap(10, 10, 1));
+
+        probe.Held = 0;
+        Assert.False(injector.Send(0x57, 80, 1));
+        Assert.False(injector.SendMouseMove(100, 0));
+    }
+
+    [Fact]
+    public void Win32KeyInjector_GlobalHotkey_RefusesInputAndStaysDisarmed()
+    {
+        bool triggered = true;
+        Win32KeyInjector injector = new(new FakeProbe(), () => triggered);
+
+        Assert.False(injector.Send(0x57, 80, 1));
+        Assert.False(injector.SendMouseMove(100, 0));
+
+        triggered = false;
+        Assert.False(injector.Send(0x57, 80, 1));
     }
 
     [Fact]
@@ -471,12 +503,14 @@ public class SendInputActionSinkTests
         public bool AcceptHeld { get; init; } = true;
         public bool AcceptMouseMove { get; init; } = true;
         public bool AcceptDrag { get; init; } = true;
+        public bool AcceptTouchTap { get; init; } = true;
         public bool Available => true;
         public List<(int Vk, int HoldMs, int Burst)> Sent { get; } = [];
         public List<(int Delta, int Times)> Scrolled { get; } = [];
         public List<(int[] Vks, int HoldMs)> Held { get; } = [];
         public List<(int Dx, int Dy)> Moved { get; } = [];
         public List<(int X1, int Y1, int X2, int Y2, int Ms)> Drags { get; } = [];
+        public List<(int X, int Y, int Times)> Touched { get; } = [];
 
         public bool Send(int vk, int holdMs, int burst)
         {
@@ -510,6 +544,13 @@ public class SendInputActionSinkTests
         {
             if (!AcceptDrag) { return false; }
             Drags.Add((x1, y1, x2, y2, ms));
+            return true;
+        }
+
+        public bool SendTouchTap(int screenX, int screenY, int times)
+        {
+            if (!AcceptTouchTap) { return false; }
+            Touched.Add((screenX, screenY, times));
             return true;
         }
     }
