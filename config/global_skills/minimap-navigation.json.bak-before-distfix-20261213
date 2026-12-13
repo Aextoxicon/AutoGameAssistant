@@ -1,0 +1,25 @@
+{
+  "id": "minimap-navigation",
+  "applies_when": {
+    "genre": "Gacha",
+    "features": ["minimap"]
+  },
+  "assets": {
+    "spatial": {
+      "roi": [0, 0, 298, 298],
+      "arrow_band": { "h_min": 15, "h_max": 35, "s_min": 60, "s_max": 160, "v_min": 220, "v_max": 255 },
+      "arrow_templates_dir": "config/nte/arrow-templates",
+      "arrow_template_min_score": 0.7,
+      "target_band": { "h_min": 80, "h_max": 105, "s_min": 90, "s_max": 255, "v_min": 140, "v_max": 255 }
+    }
+  },
+  "action_defaults": {
+    "navigate_to": {
+      "distance_roi": [0.045, 0.310, 0.055, 0.030],
+      "readout": { "pattern": "\\d+(?=m)" },
+      "guide_roi": [0, 0, 298, 298],
+      "guide_band": { "h_min": 10, "h_max": 30, "s_min": 90, "s_max": 255, "v_min": 120, "v_max": 255 },
+      "ring_band": { "h_min": 88, "h_max": 98, "s_min": 50, "s_max": 160, "v_min": 200, "v_max": 255 }
+    }
+  }
+}

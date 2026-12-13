@@ -30,7 +30,7 @@
 - `cordis.patch.yml` 里 `command` 与 `cwd` 已写成绝对路径（exe 在 `%LOCALAPPDATA%\AGA\bin`，cwd 是仓库根目录）；换机器时同步改这两行。
 - 坐标不跨 MCP：harness 只传锚点文字与窗口标题。
 
-升级二进制：`build-aot.bat` 后把 `dist\aga.exe` 与 `dist\wgc_capture.dll` 拷到 `%LOCALAPPDATA%\AGA\bin`，再重载本插件。MCP 常驻进程会锁住 `aga.exe`，所以跑 plan 的提权路径另用一份 `aga-runner.exe`（同一二进制副本）：更新时把 `dist\aga.exe` 复制成 `bin\aga-runner.exe` 即可，不必重启 MCP。
+升级二进制：`build-aot.bat` 后把 `dist\aga.exe` 与 `dist\wgc_capture.dll` 拷到 `%LOCALAPPDATA%\AGA\bin`，再重载本插件。**单 exe 方案**：MCP 常驻（`aga.exe --mcp`）与提权跑 plan（`aga.exe run-plan`）共用同一份 `aga.exe`——Windows 允许多进程同时读执行同一 exe，不冲突。代价是覆盖 `aga.exe` 时它可能被 MCP 常驻进程锁住，所以**更新二进制必须先停掉 MCP（重载插件 / 关掉侧栏连接），拷完再重启**。（历史方案曾用独立的 `aga-runner.exe` 副本以便热更新 runner，2026-12-14 主人拍板改为单 exe + 更新时重启 MCP。）
 
 ## 以管理员权限跑 plan（`aga_run_elevated`）
 
@@ -40,7 +40,7 @@
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/dsh-aga-mcp/elevated-run.ps1 -Plan config/gfl2/daily-full.plan.json
 ```
 
-两段式设计：外层非提权脚本用 `Start-Process -Verb RunAs` 启动提权的 PowerShell runner，runner 自己把 `aga-runner.exe run-plan` 的输出和 RC 写进 `build/aga-elevated-*.txt`，外层再读回。原因是提权进程无法继承 DSH 的 stdio 句柄——所以 MCP 观察类工具保持非提权，只有跑 plan 这条路径提权，两者互不干扰。
+两段式设计：外层非提权脚本用 `Start-Process -Verb RunAs` 启动提权的 PowerShell runner，runner 自己把 `aga.exe run-plan` 的输出和 RC 写进 `build/aga-elevated-*.txt`，外层再读回。原因是提权进程无法继承 DSH 的 stdio 句柄——所以 MCP 观察类工具保持非提权，只有跑 plan 这条路径提权，两者互不干扰。提权进程与 MCP 常驻进程共用同一份 `aga.exe`，靠参数（`--mcp` / `run-plan`）区分角色。
 
 工具返回 `{ok, rc, output, error}`，`ok` 表示 `RC=0`。战斗 plan 可能跑几分钟，调用时需相应调高工具超时。
 

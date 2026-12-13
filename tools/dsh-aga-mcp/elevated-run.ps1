@@ -9,7 +9,7 @@ param(
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $buildDir = Join-Path $repo 'build'
 $envFile = Join-Path $buildDir 'aga-env.txt'
-$exe = Join-Path $env:LOCALAPPDATA 'AGA\bin\aga-runner.exe'
+$exe = Join-Path $env:LOCALAPPDATA 'AGA\bin\aga.exe'
 $outFile = Join-Path $buildDir 'aga-elevated-out.txt'
 $errFile = Join-Path $buildDir 'aga-elevated-err.txt'
 $rcFile = Join-Path $buildDir 'aga-elevated-rc.txt'
