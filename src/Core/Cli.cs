@@ -56,6 +56,9 @@ public sealed record CliOptions(
     // 真发键走SendInput，默认只记录
     public bool Arm { get; init; }
 
+    // 离线BMP跑OCR，输出结构化JSON，不抓窗口
+    public string? ReadFilePath { get; init; }
+
     // 从截图采样颜色生成哨兵区间
     public string? PickPath { get; init; }
 
@@ -108,6 +111,7 @@ public static class CliFlags
     public const string Deps = "--deps";
     public const string Capture = "--capture";
     public const string Read = "--read";
+    public const string ReadFile = "--read-file";
     public const string Lang = "--lang";
     public const string Roi = "--roi";
     public const string CompileIr = "--compile-ir";
@@ -168,6 +172,7 @@ public static class Cli
         string? captureWindow = null;
         bool listWindows = false;
         string? readWindow = null;
+        string? readFilePath = null;
         string? lang = null;
         string? roi = null;
         string? observeWindow = null;
@@ -245,6 +250,13 @@ public static class Cli
                     break;
                 case CliFlags.Read:
                     listWindows = true;
+                    break;
+                case CliFlags.ReadFile when i + 1 < args.Length:
+                    readFilePath = args[++i];
+                    break;
+                case CliFlags.ReadFile:
+                    Console.Error.WriteLine("缺少 BMP 文件: --read-file <path.bmp>");
+                    readFilePath = "";
                     break;
                 case CliFlags.Lang when i + 1 < args.Length:
                     lang = args[++i];
@@ -412,6 +424,7 @@ public static class Cli
             LoopId = loopId,
             CheckPlanPath = checkPlanPath,
             ReflectPlanPath = reflectPlanPath,
+            ReadFilePath = readFilePath,
             PickPath = pickPath,
             SpatialFramePath = spatialPath,
             SpatialWindowTitle = spatialWindow,
@@ -555,6 +568,7 @@ public static class Cli
         Console.WriteLine("  --capture            不带标题则列出当前可见窗口标题，方便挑选");
         Console.WriteLine("  --read <标题>        抓该窗口一帧并做OCR，输出文本行与包围盒(读懂屏幕)");
         Console.WriteLine("  --read               不带标题则列出当前可见窗口标题，方便挑选");
+        Console.WriteLine("  --read-file <bmp>    离线读32位BMP做OCR，输出结构化JSON(文字/置信度/box/耗时)，不抓窗口");
         Console.WriteLine("  --lang <tag>         指定OCR语言(如zh-Hans/en-US)，不给则用系统用户语言");
         Console.WriteLine("  --roi <x,y,w,h>     只识别该矩形区域，不给则整帧");
         Console.WriteLine("  --observe <标题>     按IR连续观测窗口，每帧输出一行确定性JSON");
@@ -590,6 +604,7 @@ public static class Cli
         Console.WriteLine("  aga --capture");
         Console.WriteLine("  aga --read \"<窗口标题>\"");
         Console.WriteLine("  aga --read \"<窗口标题>\" --lang en-US --roi 0,0,900,700");
+        Console.WriteLine("  aga --read-file build/snapshot.bmp   # 离线OCR,结果JSON可重复");
         Console.WriteLine("  aga --config config/game.example.json --check");
         Console.WriteLine("  aga --config config/game.example.json --trace build/trace.jsonl");
         Console.WriteLine("  aga -i                    # 提名向导:目标→窗口→基线,产出IR");

@@ -95,6 +95,11 @@ public static class Bootstrap
             return RunSpatial(options.SpatialFramePath, options.SpatialGain, options.SpatialTol);
         }
 
+        if (options.ReadFilePath is not null)
+        {
+            return RunReadFile(options.ReadFilePath, options.Lang, options.Roi);
+        }
+
         if (options.SpatialWindowTitle is not null)
         {
             RoiFrame liveFrame = McpTools.CaptureFrame(options.SpatialWindowTitle);
@@ -1003,6 +1008,77 @@ public static class Bootstrap
         Cli.PrintReading(title, boxes, frame.Width, frame.Height);
         return 0;
     }
+
+    // 离线BMP做OCR，输出确定性结构化JSON；字段顺序固定且无时间戳，同图同参可重复
+    private static int RunReadFile(string path, string? lang, string? roi)
+    {
+        OfflineReadResult result = OfflineRead.Read(path, lang, roi);
+
+        using MemoryStream buffer = new();
+        using (Utf8JsonWriter json = new(buffer, new JsonWriterOptions
+        {
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+        }))
+        {
+            json.WriteStartObject();
+            json.WriteBoolean("ok", result.Success);
+            json.WriteString("file", result.Path);
+            if (!result.Success)
+            {
+                json.WriteString("error", OfflineErrorCode(result.Error));
+                json.WriteString("message", result.Message);
+            }
+            else
+            {
+                json.WriteNumber("width", result.Width);
+                json.WriteNumber("height", result.Height);
+                json.WriteString("engine", result.Engine);
+                json.WriteString("lang", result.Lang);
+                json.WriteNumber("elapsed_ms", result.ElapsedMs);
+                json.WriteStartArray("lines");
+                foreach (OfflineReadLine line in result.Lines)
+                {
+                    json.WriteStartObject();
+                    json.WriteString("text", line.Text);
+                    json.WriteNumber("confidence", line.Confidence);
+                    json.WriteStartArray("box");
+                    json.WriteNumberValue(line.X);
+                    json.WriteNumberValue(line.Y);
+                    json.WriteNumberValue(line.Width);
+                    json.WriteNumberValue(line.Height);
+                    json.WriteEndArray();
+                    json.WriteEndObject();
+                }
+                json.WriteEndArray();
+            }
+            json.WriteEndObject();
+        }
+
+        Console.WriteLine(Encoding.UTF8.GetString(buffer.ToArray()));
+        return result.Success ? 0 : OfflineExitCode(result.Error);
+    }
+
+    private static string OfflineErrorCode(OfflineReadError error) => error switch
+    {
+        OfflineReadError.FileNotFound => "file_not_found",
+        OfflineReadError.FormatUnsupported => "format_unsupported",
+        OfflineReadError.DecodeFailed => "decode_failed",
+        OfflineReadError.InvalidArgument => "invalid_argument",
+        OfflineReadError.OcrUnavailable => "ocr_unavailable",
+        OfflineReadError.OcrFailed => "ocr_failed",
+        _ => "unknown"
+    };
+
+    private static int OfflineExitCode(OfflineReadError error) => error switch
+    {
+        OfflineReadError.FileNotFound => 80,
+        OfflineReadError.FormatUnsupported => 81,
+        OfflineReadError.DecodeFailed => 82,
+        OfflineReadError.InvalidArgument => 83,
+        OfflineReadError.OcrUnavailable => 84,
+        OfflineReadError.OcrFailed => 85,
+        _ => 1
+    };
 
     // 每帧OCR成元素表，输出一行确定性JSON
     private static int RunObserve(
