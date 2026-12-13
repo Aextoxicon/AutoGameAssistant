@@ -13,6 +13,19 @@ public sealed record HsvBand(
     public static HsvBand Marker => new(85, 100, 40, 150, 190, 255);
 }
 
+// native aga_vision 返回值语义:负数=错误,0=未找到,正数=成功(components 的正数为组件数)
+internal static class AgaVisionStatus
+{
+    public const int Error = -1;
+    public const int InvalidArgument = -2;
+    public const int InvalidImage = -3;
+    public const int Success = 1;
+    public const int NotFound = 0;
+
+    public static bool IsSuccess(int status) => status > 0;
+    public static bool IsError(int status) => status < 0;
+}
+
 [StructLayout(LayoutKind.Sequential)]
 internal readonly struct NativeComponent
 {
@@ -55,10 +68,10 @@ internal static class VisionNative
         fixed (byte* tptr = templGray)
         {
             double x = 0, y = 0, s = 0;
-            int ok = aga_vision_match(bptr, width, height, stride, tptr, tw, th,
+            int status = aga_vision_match(bptr, width, height, stride, tptr, tw, th,
                 roiX, roiY, roiW, roiH, minScore, &x, &y, &s);
             cx = x; cy = y; score = s;
-            return ok == 1;
+            return AgaVisionStatus.IsSuccess(status);
         }
     }
 
@@ -74,6 +87,7 @@ internal static class VisionNative
             int n = aga_vision_components(ptr, width, height, stride, roiX, roiY, roiW, roiH,
                 band.HMin, band.HMax, band.SMin, band.SMax, band.VMin, band.VMax,
                 minArea, maxOut, buf);
+            // n>0=找到的数量;n==0=NOT_FOUND;n<0=错误码,两者都按空结果处理
             if (n <= 0) { return Array.Empty<NativeComponent>(); }
             var result = new NativeComponent[n];
             for (int i = 0; i < n; i++) { result[i] = buf[i]; }

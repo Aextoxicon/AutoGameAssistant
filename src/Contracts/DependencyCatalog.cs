@@ -19,7 +19,7 @@ public static class DependencyCatalog
         new("simd_paddleocr", "core", "runtime", "pure_code", "real", false, "model_weights",
             "纯 C# SimdPaddleOCR zh-Hans，本地推理不依赖系统 OCR 语言包，--read 与 --observe 已实测"),
         new("pixel_sentinel", "core", "runtime", "pure_code", "real", false, "none",
-            "ROI 像素哨兵，颜色占比阈值，零模型权重，HsvPixelSentinel 与 native wgc_probe 均已接入运行期"),
+            "ROI 像素哨兵，颜色占比阈值，零模型权重，纯 C# HsvPixelSentinel 接入运行期"),
         new("embedding_index", "core", "runtime", "offline_index", "stub", false, "model_weights",
             "视觉 encoder 离线建索引，运行期只算近邻距离，图标与纹理模糊匹配"),
         new("send_input", "core", "runtime", "os_api", "real", false, "os_builtin",

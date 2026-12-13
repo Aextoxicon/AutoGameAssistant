@@ -86,116 +86,6 @@ struct WgcSession
     std::atomic<uint64_t> delivered{ 0 }; // 专线投递帧计数
 };
 
-// 探测ABI
-struct ProbeSpec
-{
-    int32_t roiX;
-    int32_t roiY;
-    int32_t roiW;
-    int32_t roiH;
-    double hMin;
-    double hMax;
-    double sMin;
-    double sMax;
-    double vMin;
-    double vMax;
-};
-
-struct ProbeResult
-{
-    int32_t matches;
-    double ratio;
-    double centroidX;
-    double centroidY;
-};
-
-static_assert(sizeof(ProbeSpec) == 64, "ProbeSpec must match C# NativeProbeSpec layout");
-static_assert(offsetof(ProbeSpec, hMin) == 16, "hMin offset must be 16");
-static_assert(sizeof(ProbeResult) == 32, "ProbeResult must match C# NativeProbeResult layout");
-static_assert(offsetof(ProbeResult, ratio) == 8, "ratio offset must be 8");
-static_assert(offsetof(ProbeResult, centroidX) == 16, "centroidX offset must be 16");
-
-static bool probe_hue_ok(double h, const ProbeSpec& s)
-{
-    return s.hMin <= s.hMax
-        ? (h >= s.hMin && h <= s.hMax)
-        : (h >= s.hMin || h <= s.hMax);
-}
-
-// 先V再S最后H，H要除法放末尾
-static bool probe_in_range(uint8_t b, uint8_t g, uint8_t r, const ProbeSpec& s)
-{
-    int maxc = std::max(r, std::max(g, b));
-    int minc = std::min(r, std::min(g, b));
-    int delta = maxc - minc;
-
-    double v = maxc / 255.0;
-    if (v < s.vMin || v > s.vMax) { return false; }
-
-    double sat = maxc == 0 ? 0.0 : static_cast<double>(delta) / maxc;
-    if (sat < s.sMin || sat > s.sMax) { return false; }
-
-    if (delta == 0) { return probe_hue_ok(0.0, s); }
-
-    double h;
-    if (maxc == r)
-    {
-        h = static_cast<double>(g - b) / delta;
-        if (h < 0) { h += 6; }
-    }
-    else if (maxc == g)
-    {
-        h = static_cast<double>(b - r) / delta + 2;
-    }
-    else
-    {
-        h = static_cast<double>(r - g) / delta + 4;
-    }
-    return probe_hue_ok(h / 6, s);
-}
-
-// 按ROI扫描一帧，ratio分母是裁剪后面积
-// stride按真实行跨度传入，带padding的帧按行跳，padding字节不参与扫描
-static void probe_frame(
-    const uint8_t* bgra, int w, int h, int stride,
-    const ProbeSpec& spec, ProbeResult& out)
-{
-    out.matches = 0;
-    out.ratio = 0.0;
-    out.centroidX = 0.0;
-    out.centroidY = 0.0;
-    if (!bgra || w <= 0 || h <= 0 || stride < w * 4) { return; }
-
-    int x0 = std::clamp(spec.roiX, 0, w);
-    int y0 = std::clamp(spec.roiY, 0, h);
-    int x1 = std::clamp(spec.roiX + spec.roiW, x0, w);
-    int y1 = std::clamp(spec.roiY + spec.roiH, y0, h);
-    if (x1 <= x0 || y1 <= y0) { return; }
-
-    int matches = 0;
-    int64_t sumX = 0;
-    int64_t sumY = 0;
-    for (int y = y0; y < y1; y++)
-    {
-        const uint8_t* row = bgra + static_cast<size_t>(y) * stride;
-        for (int x = x0; x < x1; x++)
-        {
-            const uint8_t* px = row + static_cast<size_t>(x) * 4;
-            if (!probe_in_range(px[0], px[1], px[2], spec)) { continue; }
-            matches++;
-            sumX += x;
-            sumY += y;
-        }
-    }
-    out.matches = matches;
-    out.ratio = static_cast<double>(matches) / ((x1 - x0) * (y1 - y0));
-    if (matches > 0)
-    {
-        out.centroidX = static_cast<double>(sumX) / matches;
-        out.centroidY = static_cast<double>(sumY) / matches;
-    }
-}
-
 // 创建失败与wgc_release共用，避免失败路径漏关句柄或漏停专线
 static void destroy_session(WgcSession* s)
 {
@@ -524,17 +414,6 @@ extern "C"
     {
         auto s = static_cast<WgcSession*>(session);
         return s ? s->delivered.load(std::memory_order_relaxed) : 0;
-    }
-
-    // 按ROI+HSV区间扫描最新帧，命中结果写out，无帧返回0，成功返回1
-    __declspec(dllexport) int wgc_probe(void* session, const ProbeSpec* spec, ProbeResult* out)
-    {
-        auto s = static_cast<WgcSession*>(session);
-        if (!s || !spec || !out) { return 0; }
-        std::lock_guard<std::mutex> lock(s->frameMtx);
-        if (!s->hasFrame || s->latestBgra.empty()) { return 0; }
-        probe_frame(s->latestBgra.data(), s->latestW, s->latestH, s->latestStride, *spec, *out);
-        return 1;
     }
 
     // 释放捕获会话并停止捕获

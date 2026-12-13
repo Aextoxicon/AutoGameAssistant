@@ -1,58 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
-using AutoGameAssistant.Core.Exec.Pixel;
 
 namespace AutoGameAssistant.Core.Exec.Capture;
-
-// 哨兵探测的ABI，字段顺序对齐PixelRect+HsvRange，均为blittable定长结构
-// SignalId是托管字符串，不进ABI，由调用方按spec原样回填
-[StructLayout(LayoutKind.Sequential)]
-internal readonly struct NativeProbeSpec
-{
-    public readonly int RoiX;
-    public readonly int RoiY;
-    public readonly int RoiW;
-    public readonly int RoiH;
-    public readonly double HMin;
-    public readonly double HMax;
-    public readonly double SMin;
-    public readonly double SMax;
-    public readonly double VMin;
-    public readonly double VMax;
-
-    public NativeProbeSpec(PixelRect roi, HsvRange range)
-    {
-        RoiX = roi.X;
-        RoiY = roi.Y;
-        RoiW = roi.W;
-        RoiH = roi.H;
-        HMin = range.HMin;
-        HMax = range.HMax;
-        SMin = range.SMin;
-        SMax = range.SMax;
-        VMin = range.VMin;
-        VMax = range.VMax;
-    }
-}
-
-[StructLayout(LayoutKind.Sequential)]
-internal readonly struct NativeProbeResult
-{
-    public readonly int Matches;
-    public readonly double Ratio;
-    public readonly double CentroidX;
-    public readonly double CentroidY;
-
-    public NativeProbeResult(int matches, double ratio, double centroidX = 0, double centroidY = 0)
-    {
-        Matches = matches;
-        Ratio = ratio;
-        CentroidX = centroidX;
-        CentroidY = centroidY;
-    }
-
-    public PixelHit ToHit(string signalId) => new(signalId, Matches, Ratio, CentroidX, CentroidY);
-}
 
 // WGC薄DLL的绑定(wgc_capture.dll，见native/wgc_capture)
 internal static class WgcNative
@@ -94,8 +43,4 @@ internal static class WgcNative
     // 专线投递帧计数（用于测实际FPS）
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern ulong wgc_frame_count(IntPtr session);
-
-    // 按ROI+HSV区间扫描最新帧，命中数占比写result，无帧返回0，成功返回1
-    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
-    public static extern int wgc_probe(IntPtr session, in NativeProbeSpec spec, out NativeProbeResult result);
 }

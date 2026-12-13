@@ -1160,7 +1160,7 @@ public static class Bootstrap
             return (null, null, IntPtr.Zero, "wgc_capture 不可用：wgc_capture.dll 未编译/未放置，或窗口无法捕获");
         }
 
-        if (!WgcNative.HasExport("wgc_frame_meta") || !WgcNative.HasExport("wgc_probe"))
+        if (!WgcNative.HasExport("wgc_frame_meta"))
         {
             capture.Dispose();
             return (null, null, IntPtr.Zero, "wgc_capture.dll 缺少所需下沉导出，请重编native");
@@ -1184,9 +1184,9 @@ public static class Bootstrap
             return (null, null, IntPtr.Zero, "未取到帧");
         }
 
-        SessionPixelSentinel sessionPixel = new(capture.Session);
+        HsvPixelSentinel pixel = new();
         IFrameSource source = new ElementFrameSource(
-            config, capture, new SimdOcrSource(), sessionPixel, width, height, lang);
+            config, capture, new SimdOcrSource(), pixel, width, height, lang);
         return (source, capture, hwnd, null);
     }
 
