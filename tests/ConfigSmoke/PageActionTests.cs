@@ -1,5 +1,6 @@
 using System.Text.Json;
 using AutoGameAssistant.Contracts;
+using AutoGameAssistant.Core;
 using AutoGameAssistant.Core.Config;
 using AutoGameAssistant.Core.Exec.Capture;
 using AutoGameAssistant.Core.Exec.Input;
@@ -262,7 +263,7 @@ public class PageActionTests
               "window": "Game",
               "pages": { "home": { "anchors": ["Home"] } },
               "start_steps": [
-                { "action": "click", "anchor": "Home", "double_press": true }
+                { "action": "wait", "double_press": true }
               ]
             }
             """, [x => x.Contains("double_press")]),
@@ -467,6 +468,30 @@ public class PageActionTests
         Assert.Equal(500, step.PressGapMs);
         Assert.Equal(600, step.IntervalMs);
         Assert.Equal(120000, step.TimeoutMs);
+    }
+
+    [Fact]
+    public void Compile_ClickClassDoublePress_Succeeds()
+    {
+        const string json = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "start_steps": [
+            { "action": "click_any", "anchors": ["领取"], "double_press": true, "press_gap_ms": 120 },
+            { "action": "click_at", "at_pct": [0.5, 0.5], "times": 2 },
+            { "action": "close", "double_press": true },
+            { "action": "click_label", "double_press": true }
+          ]
+        }
+        """;
+
+        PageActionCompileResult result = PageActionCompiler.Compile(json);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.True(result.Plan!.StartSteps[0].DoublePress);
+        Assert.Equal(120, result.Plan.StartSteps[0].PressGapMs);
+        Assert.Equal(2, result.Plan.StartSteps[1].Times);
     }
 
     [Fact]
@@ -741,6 +766,61 @@ public class PageActionTests
         Assert.False(ok);
         Assert.Equal(PageStepStatus.Failed, status);
         Assert.Contains("start_steps[0] press", error);
+    }
+
+    [Fact]
+    public void RunSteps_StartAt_SkipsEarlierSteps()
+    {
+        PageActionPlan plan = new()
+        {
+            Window = "Game",
+            Pages = new Dictionary<string, PageActionPage> { ["home"] = new() { Anchors = ["Home"] } },
+            StartSteps =
+            [
+                new PageActionStep { Action = "press", Key = "Enter" },
+                new PageActionStep { Action = "wait", WaitMs = 1 }
+            ]
+        };
+        var executor = new PageActionExecutor();
+
+        bool ok = executor.RunSteps(plan, plan.StartSteps, "start_steps", IntPtr.Zero,
+            new TrackingInjector(), out PageStepStatus status, out string error, 1);
+
+        Assert.True(ok, error);
+        Assert.Equal(PageStepStatus.Continue, status);
+    }
+
+    [Fact]
+    public void Cli_ParseGoOn_AcceptsBareAndNamedForms()
+    {
+        Assert.Equal("3", Cli.Parse(["run-plan", "a.json", "--go-on", "3"]).GoOn);
+        Assert.Equal("loop.steps:2", Cli.Parse(["run-plan", "a.json", "--go-on", "loop.steps:2"]).GoOn);
+        Assert.Null(Cli.Parse(["run-plan", "a.json"]).GoOn);
+    }
+
+    [Fact]
+    public void TryParseGoOn_SplitsBareAndNamedIndexes()
+    {
+        Assert.True(Bootstrap.TryParseGoOn("3", out string p1, out int i1));
+        Assert.Equal(PageActionExecutor.GoOnStart, p1);
+        Assert.Equal(3, i1);
+
+        Assert.True(Bootstrap.TryParseGoOn("loop.steps:2", out string p2, out int i2));
+        Assert.Equal(PageActionExecutor.GoOnLoop, p2);
+        Assert.Equal(2, i2);
+
+        Assert.False(Bootstrap.TryParseGoOn("bad:x", out _, out _));
+        Assert.False(Bootstrap.TryParseGoOn("-1", out _, out _));
+        Assert.False(Bootstrap.TryParseGoOn("loop.steps", out _, out _));
+    }
+
+    [Fact]
+    public void RunPlan_GoOnOutOfRange_Returns64()
+    {
+        string path = TestPaths.Find("config", "asphalt", "daily-reward.plan.json");
+
+        Assert.Equal(64, Bootstrap.Run(["run-plan", path, "--go-on", "9999"]));
+        Assert.Equal(64, Bootstrap.Run(["run-plan", path, "--go-on", "start_steps:x"]));
     }
 
     [Fact]
@@ -1725,5 +1805,202 @@ public class PageActionTests
         (stale, bool rebuild) = PageActionExecutor.StaleFrameStep(stale, 3, acted: true, digestChanged: true);
         Assert.False(rebuild);
         Assert.Equal(0, stale);
+    }
+
+    [Fact]
+    public void Compile_ForwardGoto_Succeeds()
+    {
+        const string plan = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] }, "result": { "anchors": ["完成"] } },
+          "start_steps": [
+            { "action": "goto_if", "goto_if": { "page": "result", "label": "skip" } },
+            { "action": "wait", "wait_ms": 100 },
+            { "action": "click_at", "label": "skip", "at_pct": [0.5, 0.5] }
+          ]
+        }
+        """;
+        PageActionCompileResult result = PageActionCompiler.Compile(plan);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal("result", result.Plan!.StartSteps[0].GotoIf!.Page);
+        Assert.Equal("skip", result.Plan.StartSteps[2].Label);
+    }
+
+    [Fact]
+    public void Compile_DuplicateLabel_Fails()
+    {
+        const string plan = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "start_steps": [
+            { "action": "wait", "label": "dup", "wait_ms": 100 },
+            { "action": "wait", "label": "dup", "wait_ms": 100 }
+          ]
+        }
+        """;
+        PageActionCompileResult result = PageActionCompiler.Compile(plan);
+
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, e => e.Contains("label 重复"));
+    }
+
+    [Fact]
+    public void Compile_BackwardGoto_Fails()
+    {
+        const string plan = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "start_steps": [
+            { "action": "wait", "label": "back", "wait_ms": 100 },
+            { "action": "goto_if", "goto_if": { "page": "home", "label": "back" } }
+          ]
+        }
+        """;
+        PageActionCompileResult result = PageActionCompiler.Compile(plan);
+
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, e => e.Contains("只允许向前跳转"));
+    }
+
+    [Fact]
+    public void Compile_MissingGotoTarget_Fails()
+    {
+        const string plan = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "start_steps": [
+            { "action": "goto_if", "goto_if": { "page": "home", "label": "nowhere" } }
+          ]
+        }
+        """;
+        PageActionCompileResult result = PageActionCompiler.Compile(plan);
+
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, e => e.Contains("goto_if.label 不存在"));
+    }
+
+    [Fact]
+    public void Compile_GotoUnknownPage_Fails()
+    {
+        const string plan = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "start_steps": [
+            { "action": "goto_if", "goto_if": { "page": "ghost", "label": "x" } },
+            { "action": "wait", "label": "x", "wait_ms": 100 }
+          ]
+        }
+        """;
+        PageActionCompileResult result = PageActionCompiler.Compile(plan);
+
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, e => e.Contains("goto_if.page 页面不存在"));
+    }
+
+    [Fact]
+    public void ShouldGoto_MatchesRecognizedPage()
+    {
+        GotoIfRule rule = new() { Page = "result", Label = "skip" };
+
+        Assert.True(PageActionExecutor.ShouldGoto(rule, "result"));
+        Assert.False(PageActionExecutor.ShouldGoto(rule, "home"));
+        Assert.False(PageActionExecutor.ShouldGoto(rule, null));
+        Assert.False(PageActionExecutor.ShouldGoto(null, "result"));
+    }
+
+    [Fact]
+    public void Compile_CallAgent_Succeeds()
+    {
+        const string plan = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "start_steps": [
+            { "action": "wait", "wait_ms": 100 },
+            { "action": "call_agent", "reason": "需要人工判定", "prompt": "读段位返回JSON", "include_snapshot": true, "once": true }
+          ]
+        }
+        """;
+        PageActionCompileResult result = PageActionCompiler.Compile(plan);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal("需要人工判定", result.Plan!.StartSteps[1].Reason);
+        Assert.Equal("读段位返回JSON", result.Plan.StartSteps[1].Prompt);
+        Assert.True(result.Plan.StartSteps[1].IncludeSnapshot);
+        Assert.True(result.Plan.StartSteps[1].Once);
+    }
+
+    [Fact]
+    public void Compile_ReasonOnWrongAction_Fails()
+    {
+        const string plan = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "start_steps": [ { "action": "wait", "wait_ms": 100, "reason": "x" } ]
+        }
+        """;
+        PageActionCompileResult result = PageActionCompiler.Compile(plan);
+
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, e => e.Contains("reason 仅支持 call_agent"));
+    }
+
+    [Fact]
+    public void Compile_IncludeSnapshotOnWrongAction_Fails()
+    {
+        const string plan = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "start_steps": [ { "action": "wait", "wait_ms": 100, "include_snapshot": true } ]
+        }
+        """;
+        PageActionCompileResult result = PageActionCompiler.Compile(plan);
+
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, e => e.Contains("include_snapshot 仅支持 call_agent"));
+    }
+
+    [Fact]
+    public void Compile_PromptOnWrongAction_Fails()
+    {
+        const string plan = """
+        {
+          "window": "Game",
+          "pages": { "home": { "anchors": ["Home"] } },
+          "start_steps": [ { "action": "wait", "wait_ms": 100, "prompt": "x" } ]
+        }
+        """;
+        PageActionCompileResult result = PageActionCompiler.Compile(plan);
+
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, e => e.Contains("prompt 仅支持 call_agent"));
+    }
+
+    [Fact]
+    public void PageActionJson_IncludesAgentRequest()
+    {
+        AgentRequest req = new("需要判定", "读段位返回JSON", "start_steps", 1, "event_list",
+            [new AgentOcrLine("继续", 0.99, 10, 20, 30, 40)],
+            "build/call-agent.bmp", null, ["wait", "click_at"]);
+        PageActionResult result = new(false, 0, [], "agent_requested", null, req);
+
+        string json = McpServer.PageActionJson(result);
+
+        Assert.Contains("\"status\":\"agent_requested\"", json);
+        Assert.Contains("\"reason\":\"需要判定\"", json);
+        Assert.Contains("\"prompt\":\"读段位返回JSON\"", json);
+        Assert.Contains("\"step_index\":1", json);
+        Assert.Contains("\"page\":\"event_list\"", json);
+        Assert.Contains("\"snapshot\":\"build/call-agent.bmp\"", json);
+        Assert.Contains("\"text\":\"继续\"", json);
+        Assert.Contains("\"prior_steps\":[\"wait\",\"click_at\"]", json);
     }
 }

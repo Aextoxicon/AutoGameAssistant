@@ -56,6 +56,7 @@ public static class PageActionCompiler
             }
         }
         ValidateSteps(plan.StartSteps, plan.Pages, "start_steps", errors, false);
+        ValidateGotoFlow(plan.StartSteps, plan.Pages, "start_steps", errors);
         ValidateGlobalClicks(plan, errors);
         ValidateGlobalPixels(plan, errors);
         ValidateGlobalKeys(plan, errors);
@@ -74,6 +75,8 @@ public static class PageActionCompiler
             }
             ValidateSteps(plan.Loop.Steps, plan.Pages, "loop.steps", errors, true);
             ValidateSteps(plan.Loop.AdvanceSteps, plan.Pages, "loop.advance_steps", errors, false, false);
+            ValidateGotoFlow(plan.Loop.Steps, plan.Pages, "loop.steps", errors);
+            ValidateGotoFlow(plan.Loop.AdvanceSteps, plan.Pages, "loop.advance_steps", errors);
         }
         List<string> warnings = [];
         Lint(plan, errors, warnings);
@@ -96,7 +99,9 @@ public static class PageActionCompiler
         for (int i = 0; i < steps.Count; i++)
         {
             PageActionStep step = steps[i];
-            string key = StepKey(step);
+            string key = StepKey(step)
+                + (step.Action == "goto_if" ? $"|{step.GotoIf?.Page}->{step.GotoIf?.Label}" : "")
+                + (step.Action == "call_agent" ? $"|{step.Reason}|{step.Prompt}|{step.IncludeSnapshot}|{step.Once}" : "");
             if (step.Action != "wait" && key == prev)
             {
                 dupFindings.Add($"{path}[{i}] 与上一步完全相同，重复步骤应删掉靠循环重试");
@@ -235,6 +240,61 @@ public static class PageActionCompiler
         }
     }
 
+    // 控制流校验只在同一列表内进行:goto_if只能跳到本列表内更靠后的label，禁止重复label
+    private static void ValidateGotoFlow(
+        List<PageActionStep> steps,
+        IReadOnlyDictionary<string, PageActionPage> pages,
+        string path,
+        List<string> errors)
+    {
+        Dictionary<string, int> labels = new(StringComparer.Ordinal);
+        for (int i = 0; i < steps.Count; i++)
+        {
+            string? label = steps[i].Label;
+            if (string.IsNullOrWhiteSpace(label)) { continue; }
+            if (labels.ContainsKey(label))
+            {
+                errors.Add($"{path}[{i}].label 重复: {label}（首次在 [{labels[label]}]）");
+            }
+            else
+            {
+                labels[label] = i;
+            }
+        }
+        for (int i = 0; i < steps.Count; i++)
+        {
+            PageActionStep step = steps[i];
+            string at = $"{path}[{i}]";
+            if (step.Action != "goto_if")
+            {
+                if (step.GotoIf is not null) { errors.Add($"{at}.goto_if 只能用于 goto_if 动作"); }
+                continue;
+            }
+            if (step.GotoIf is null)
+            {
+                errors.Add($"{at} 缺少 goto_if");
+                continue;
+            }
+            if (string.IsNullOrWhiteSpace(step.GotoIf.Page) || !pages.ContainsKey(step.GotoIf.Page))
+            {
+                errors.Add($"{at}.goto_if.page 页面不存在: {step.GotoIf.Page}");
+            }
+            if (string.IsNullOrWhiteSpace(step.GotoIf.Label))
+            {
+                errors.Add($"{at}.goto_if.label 不能为空");
+                continue;
+            }
+            if (!labels.TryGetValue(step.GotoIf.Label, out int target))
+            {
+                errors.Add($"{at}.goto_if.label 不存在: {step.GotoIf.Label}");
+            }
+            else if (target <= i)
+            {
+                errors.Add($"{at}.goto_if 只允许向前跳转: 目标[{target}]不在当前[{i}]之后");
+            }
+        }
+    }
+
     private static void ValidateSteps(
         List<PageActionStep> steps,
         IReadOnlyDictionary<string, PageActionPage> pages,
@@ -247,7 +307,7 @@ public static class PageActionCompiler
         {
             PageActionStep step = steps[i];
             string at = $"{path}[{i}]";
-            if (step.Action is not ("click" or "click_any" or "click_at" or "click_if" or "close" or "press" or "back" or "next" or "wait" or "stop_if" or "skip_iteration_if" or "drag" or "mouse_move" or "walk_to" or "capture_label" or "click_label" or "click_template" or "turn_until_centered" or "tap_target" or "navigate_to"))
+            if (step.Action is not ("click" or "click_any" or "click_at" or "click_if" or "close" or "press" or "back" or "next" or "wait" or "stop_if" or "skip_iteration_if" or "drag" or "mouse_move" or "walk_to" or "capture_label" or "click_label" or "click_template" or "turn_until_centered" or "tap_target" or "navigate_to" or "goto_if" or "call_agent"))
             {
                 errors.Add($"{at}.action 不支持: {step.Action}");
             }
@@ -477,9 +537,25 @@ public static class PageActionCompiler
             {
                 errors.Add($"{at}.selection 不支持: {step.Selection}");
             }
-            if (step.DoublePress && step.Action is not ("press" or "next"))
+            if (step.DoublePress && step.Action is not ("press" or "next" or "click" or "click_any" or "click_at" or "click_if" or "close" or "click_label"))
             {
-                errors.Add($"{at}.double_press 仅支持 press/next");
+                errors.Add($"{at}.double_press 仅支持 press/next/click类");
+            }
+            if (step.Reason is not null && step.Action != "call_agent")
+            {
+                errors.Add($"{at}.reason 仅支持 call_agent");
+            }
+            if (step.IncludeSnapshot && step.Action != "call_agent")
+            {
+                errors.Add($"{at}.include_snapshot 仅支持 call_agent");
+            }
+            if (step.Prompt is not null && step.Action != "call_agent")
+            {
+                errors.Add($"{at}.prompt 仅支持 call_agent");
+            }
+            if (step.Once && step.Action != "call_agent")
+            {
+                errors.Add($"{at}.once 仅支持 call_agent");
             }
             if (step.PressGapMs is < 0 or > 10000)
             {

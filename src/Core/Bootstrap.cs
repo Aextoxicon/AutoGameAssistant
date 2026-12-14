@@ -44,7 +44,7 @@ public static class Bootstrap
 
         if (options.RunPlanPath is not null)
         {
-            return RunPlan(options.RunPlanPath);
+            return RunPlan(options.RunPlanPath, options.GoOn);
         }
 
         if (options.CheckPlanPath is not null)
@@ -802,11 +802,20 @@ public static class Bootstrap
         return (frame.Width, frame.Height, lines);
     }
 
-    private static int RunPlan(string path)
+    private static int RunPlan(string path, string? goOn)
     {
         if (string.IsNullOrWhiteSpace(path))
         {
             Console.Error.WriteLine("缺少 plan 文件: run-plan <plan.json>");
+            return 64;
+        }
+
+        string goOnPath = PageActionExecutor.GoOnStart;
+        int goOnIndex = 0;
+        bool hasGoOn = !string.IsNullOrWhiteSpace(goOn);
+        if (hasGoOn && !TryParseGoOn(goOn!, out goOnPath, out goOnIndex))
+        {
+            Console.Error.WriteLine($"--go-on 格式不支持: {goOn}，用 <n> 或 start_steps:<n>/loop.steps:<n>");
             return 64;
         }
 
@@ -846,13 +855,42 @@ public static class Bootstrap
                 return 65;
             }
             foreach (string warn in compiled.Warnings) { Console.Error.WriteLine($"lint: {warn}"); }
-            PageActionResult outcome = new PageActionExecutor().Run(compiled.Plan);
+            if (hasGoOn)
+            {
+                int count = goOnPath == PageActionExecutor.GoOnLoop
+                    ? compiled.Plan.Loop?.Steps.Count ?? 0
+                    : compiled.Plan.StartSteps.Count;
+                if (goOnIndex >= count)
+                {
+                    Console.Error.WriteLine($"--go-on 越界: {goOnPath} 只有 {count} 步，序号最大 {count - 1}");
+                    return 64;
+                }
+            }
+            PageActionResult outcome = new PageActionExecutor().Run(compiled.Plan, goOnPath, goOnIndex);
             Console.WriteLine(McpServer.PageActionJson(outcome));
+            if (outcome.Stopped == "agent_requested") { return 70; }
             return outcome.Success ? 0 : 69;
         }
 
         Console.Error.WriteLine("plan 缺少 pages，通用页面动作协议必须包含 pages");
         return 65;
+    }
+
+    // 支持裸序号与带组名两种写法，组名只认start_steps与loop.steps
+    internal static bool TryParseGoOn(string text, out string path, out int index)
+    {
+        path = PageActionExecutor.GoOnStart;
+        index = 0;
+        int colon = text.IndexOf(':');
+        string number = text;
+        if (colon > 0)
+        {
+            string name = text[..colon].Trim();
+            if (name != PageActionExecutor.GoOnStart && name != PageActionExecutor.GoOnLoop) { return false; }
+            path = name;
+            number = text[(colon + 1)..];
+        }
+        return int.TryParse(number.Trim(), out index) && index >= 0;
     }
 
     // 纯离线校验plan，不碰窗口不执行

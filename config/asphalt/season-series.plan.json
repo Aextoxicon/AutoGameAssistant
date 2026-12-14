@@ -302,6 +302,13 @@
       "timeout_ms": 10000
     },
     {
+      "action": "call_agent",
+      "reason": "读取当前段位，决定选车第一步tag点哪个筛选条件",
+      "prompt": "看snapshot与ocr_lines读出当前联赛段位。返回JSON：{\"rank\":\"段位文本\",\"first_tag_pct\":[x,y]或null,\"note\":\"简短理由\"}。first_tag_pct是选车第一步应点的筛选条件中心点(0~1坐标)；若段位无法确定则first_tag_pct为null并说明。不要直接操作，只给决策。",
+      "include_snapshot": true,
+      "once": true
+    },
+    {
       "action": "click_if",
       "at_pct": [
         0.905,

@@ -83,13 +83,18 @@ AGA 只暴露确定性工具，坐标永不跨 MCP：你只传窗口标题和锚
 
 ### `aga_run_plan`
 - CLI 等价命令：`aga run-plan <plan.json>`，输出同一份 JSON 结果。
+- 从中间续跑：`--go-on <n>` 跳过 `start_steps` 前 n 步（0 起），`--go-on loop.steps:<n>` 跳过每轮 `loop.steps` 前 n 步；越界或格式错退出码 64。跳过只影响执行起点，不补前置状态（页面未识别、`capture_label` 的 label 为空、global 冷却未启动），失败信息里的 `start_steps[3]` 下标可直接复用。
 - 游戏窗口若是高完整性级别，普通 `aga_click` 会被 UIPI 拦截。此时**必须走 DSH 插件工具 `aga_run_elevated(plan=...)`**（提权跑 plan，底层用 `bin/aga-runner.exe`），不要用 MCP 的 `run_plan`。观察类工具仍可非提权使用，两者互不干扰。
-- 通用页面动作协议：plan 含 `pages`、`start_steps`、`loop`；动作支持 `click`/`click_any`/`click_at`/`click_if`/`press`/`back`/`next`/`wait`/`stop_if`/`skip_iteration_if`，页面用锚点识别，循环按 `identity_pct` 区分列表项。Asphalt 专用配置放 `config/`，不再放 build 临时目录。
+- 通用页面动作协议：plan 含 `pages`、`start_steps`、`loop`；动作支持 `click`/`click_any`/`click_at`/`click_if`/`press`/`back`/`wait`/`stop_if`/`skip_iteration_if`，页面用锚点识别，循环按 `identity_pct` 区分列表项。`back` 相当于按 Esc（点"返回"失败时回退），保留为唯一按键语法糖；`next` 是旧按键语法糖（0 个 plan 在用），新 plan 统一用 `press` 写键名，`next` 仅作兼容别名。Asphalt 专用配置放 `config/`，不再放 build 临时目录。
 - `pages`：页面 id → 锚点列表与可选 `identity_pct`；`start_steps` 是进入循环前的动作；`loop` 指定列表页、最大迭代与每项动作。`advance_steps` 非空时替代固定 `next_key`，用于点击箭头等自定义切项动作。
-- 动作步骤：`click` 单锚点，`click_any` 多锚点，`click_at` 按 `at_pct` 坐标点击，`click_if` 锚点命中才点 `at_pct`（单次判定），`press`/`next` 按键，`back` 返回，`wait` 等待，`close` 关窗口（可选 `at_pct` 指定关闭按钮），`mouse_move` 按 `dx`/`dy` 像素移动鼠标（至少一个非零，范围 ±4000），`walk_to` 小地图闭环走位（`nav_gain`/`nav_tol`/`nav_hold_ms` 等可调；用户未明确要求时不要启用，实时走位交还用户），`stop_if` 命中时正常终止 plan/loop，`skip_iteration_if` 命中时返回 `return_page` 并跳过本轮；`optional=true` 表示锚点不存在时跳过，`expect` 表示动作后必须确认的目标页。
+- 动作步骤：`click` 单锚点，`click_any` 多锚点，`click_at` 按 `at_pct` 坐标点击，`click_if` 锚点命中才点 `at_pct`（单次判定），`press` 按键（写键名，如 `Escape`/`Enter`/方向键），`back` 返回（相当于按 Esc，保留的语法糖），`wait` 等待，`close` 关窗口（可选 `at_pct` 指定关闭按钮），`mouse_move` 按 `dx`/`dy` 像素移动鼠标（至少一个非零，范围 ±4000），`walk_to` 小地图闭环走位（`nav_gain`/`nav_tol`/`nav_hold_ms` 等可调；用户未明确要求时不要启用，实时走位交还用户），`stop_if` 命中时正常终止 plan/loop，`skip_iteration_if` 命中时返回 `return_page` 并跳过本轮；`optional=true` 表示锚点不存在时跳过，`expect_any` 表示动作后必须确认的目标页集合。
+- 单复数统一：锚点一律用 `anchors`（单数 `anchor` 是兼容别名，新 plan 不写）；页面等待一律用 `expect_any`（单数 `expect` 是兼容别名）；页面跳过一律用 `skip_if_pages`（单数 `skip_if_page` 是兼容别名）。现有 plan 的单数字段仍全部有效，不需要迁移。
+- 双击：`double_press: true` 让动作在同一目标上执行两次（1s 内，保留的语法糖），支持 `press` 与点击类（`click`/`click_any`/`click_at`/`click_if`/`close`/`click_label`），间隔用 `press_gap_ms`（默认 80，双击时钳制在 1s 内）。点击类双击定位一次后同坐标连点，不在两次之间重新 OCR。`times: 2` 是旧的连点写法（1 个 plan 在用），新 plan 统一用 `double_press`，`times` 仅作兼容别名。`back` 与 `click_template` 不适用双击。
+- 条件跳转：`goto_if` 动作按页面识别结果跳转，格式 `{"action":"goto_if","goto_if":{"page":"页面id","label":"标号"}}`；任意 step 用 `label` 声明为跳转目标。只支持同一列表（`start_steps`/`loop.steps`/`loop.advance_steps`）内向前跳，禁止重复 label 与向后跳，编译期校验目标合法性（非法退出码 65）。不命中则顺序执行下一步；不引入调用栈/状态机/运行期 AI，原有 plan 无需迁移。
+- 呼叫 AI：`call_agent` 动作主动挂起并交付现场包，格式 `{"action":"call_agent","reason":"为何需要人工判定","prompt":"给接手AI的提示词","include_snapshot":true,"once":true}`；四个字段只用于该动作。`reason` 是给人看的挂起说明；`prompt` 是给接手 AI 的明确指令（写清任务、输入、期望返回格式，如"读snapshot与ocr_lines返回 {rank,first_tag_pct,note} 的JSON，只给决策不直接操作"）；`include_snapshot` 附带截帧 BMP 路径；`once:true` 让 loop 内只首轮挂起、后续轮次跳过（段位一局固定时必开，避免每辆车都停）。执行到此处停止（退出码 70），输出 JSON 含 `agent_request`：`reason`/`prompt`/`path`/`step_index`/`page`/`ocr_lines`/`snapshot`/`snapshot_error`/`prior_steps`。AGA 不内嵌 AI，现场包交给 harness 离线判定后续；抓帧失败也交付带 `snapshot_error` 的包，不阻塞挂起。
 - 等待与循环：
-  - `wait` 有两种驱动方式，都带 `timeout_ms`（超时失败）：`expect`/`expect_any` 按**页面 id** 等（取锚点命中数最高的页，平局时先定义的页胜出）；`anchor`/`anchors` 按**裸锚点文本**轮询，每 300ms 抓帧 OCR，绕开页面打分——`until_gone:true` 时等锚点全部消失，否则任一命中即停。等加载、等战斗结束优先用后者，别用固定 `wait_ms` 猜时间。
-  - `click_at`/`press`/`next` 配 `interval_ms` + `expect`/`expect_any` 可循环点击/按键直到目标页出现；`click_if` 不支持 `interval_ms`。
+  - `wait` 有两种驱动方式，都带 `timeout_ms`（超时失败）：`expect_any` 按**页面 id** 等（取锚点命中数最高的页，平局时先定义的页胜出）；`anchors` 按**裸锚点文本**轮询，每 300ms 抓帧 OCR，绕开页面打分——`until_gone:true` 时等锚点全部消失，否则任一命中即停。等加载、等战斗结束优先用后者，别用固定 `wait_ms` 猜时间。
+  - `click_at`/`press` 配 `interval_ms` + `expect_any` 可循环点击/按键直到目标页出现；`click_if` 不支持 `interval_ms`。
   - 等待期间 `global_clicks`/`global_keys` 照常生效（如“全部跳过”可自动点掉）。
 - 全局条件反射：`global_clicks` 支持 `region_pct` 区域点击；`global_keys` 支持 `anchors`/`key`/`cooldown_ms`/`exclude_pages`/`region_pct`，用于连接失败、弹窗关闭等自动处置。
 - 返回：`iterations`、`stopped`、`items[{iteration,title,status}]`；失败时带 `error`。`error` 末尾可选带 `@page:<id>`——只有失败帧识别到页面时才追加，识别不到就没有；用它判断失败发生在哪个页面，不要因为没有这截就当识别失败。

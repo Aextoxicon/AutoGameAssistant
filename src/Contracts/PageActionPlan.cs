@@ -102,9 +102,41 @@ public sealed class PageActionLoop
     public List<PageActionStep> AdvanceSteps { get; set; } = [];
 }
 
+public sealed class GotoIfRule
+{
+    public string Page { get; set; } = "";
+    public string Label { get; set; } = "";
+}
+
+// call_agent交付给harness/AI的现场包,全部是确定性可序列化字段
+public sealed record AgentOcrLine(string Text, double Confidence, double X, double Y, double Width, double Height);
+
+public sealed record AgentRequest(
+    string Reason,
+    string Prompt,
+    string Path,
+    int StepIndex,
+    string? Page,
+    IReadOnlyList<AgentOcrLine> OcrLines,
+    string? Snapshot,
+    string? SnapshotError,
+    IReadOnlyList<string> PriorSteps);
+
 public sealed class PageActionStep
 {
     public string Action { get; set; } = "";
+    // label声明本步为跳转目标，goto_if按页面识别结果向前跳到该label
+    public string? Label { get; set; }
+    // goto_if命中Page时跳到Label所在步，只支持本列表内向前跳
+    public GotoIfRule? GotoIf { get; set; }
+    // call_agent:主动挂起并交付现场包给harness/AI,reason说明为何需要人工判定
+    public string? Reason { get; set; }
+    // call_agent给接手AI的提示词:任务+输入+期望输出格式,随现场包输出
+    public string? Prompt { get; set; }
+    // call_agent是否附带截帧BMP路径
+    public bool IncludeSnapshot { get; set; }
+    // call_agent只触发一次:loop内首轮挂起,后续轮次跳过
+    public bool Once { get; set; }
     public string? Anchor { get; set; }
     public List<string> Anchors { get; set; } = [];
     public double[]? AtPct { get; set; }

@@ -481,6 +481,38 @@ public static class McpServer
             writer.WriteNumber("iterations", outcome.Iterations);
             writer.WriteString("stopped", outcome.Stopped);
             if (outcome.Error is not null) { writer.WriteString("error", outcome.Error); }
+            if (outcome.AgentRequest is { } req)
+            {
+                writer.WritePropertyName("agent_request");
+                writer.WriteStartObject();
+                writer.WriteString("status", "agent_requested");
+                writer.WriteString("reason", req.Reason);
+                writer.WriteString("prompt", req.Prompt);
+                writer.WriteString("path", req.Path);
+                writer.WriteNumber("step_index", req.StepIndex);
+                if (req.Page is not null) { writer.WriteString("page", req.Page); }
+                writer.WritePropertyName("ocr_lines");
+                writer.WriteStartArray();
+                foreach (AgentOcrLine line in req.OcrLines)
+                {
+                    writer.WriteStartObject();
+                    writer.WriteString("text", line.Text);
+                    writer.WriteNumber("confidence", line.Confidence);
+                    writer.WriteNumber("x", line.X);
+                    writer.WriteNumber("y", line.Y);
+                    writer.WriteNumber("width", line.Width);
+                    writer.WriteNumber("height", line.Height);
+                    writer.WriteEndObject();
+                }
+                writer.WriteEndArray();
+                if (req.Snapshot is not null) { writer.WriteString("snapshot", req.Snapshot); }
+                if (req.SnapshotError is not null) { writer.WriteString("snapshot_error", req.SnapshotError); }
+                writer.WritePropertyName("prior_steps");
+                writer.WriteStartArray();
+                foreach (string p in req.PriorSteps) { writer.WriteStringValue(p); }
+                writer.WriteEndArray();
+                writer.WriteEndObject();
+            }
             if (lintWarnings is { Count: > 0 })
             {
                 writer.WriteStartArray("lint_warnings");

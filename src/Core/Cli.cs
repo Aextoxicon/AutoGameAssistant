@@ -90,6 +90,9 @@ public sealed record CliOptions(
     // run-plan子命令的JSON文件路径
     public string? RunPlanPath { get; init; }
 
+    // 从指定步骤续跑，不给序号则为start_steps:0或loop.steps:0
+    public string? GoOn { get; init; }
+
     // 后台监管任务入口，由aga_job_start生成命令后调用
     public string? SupervisePlanPath { get; init; }
     public string? JobDir { get; init; }
@@ -139,6 +142,8 @@ public static class CliFlags
     public const string Mcp = "--mcp";
     public const string RecoverTemplate = "--recover-template";
     public const string RunPlan = "run-plan";
+    // 跳过前面的步骤从某一步开始，仅run-plan可用
+    public const string GoOn = "--go-on";
     public const string SupervisePlan = "--supervise-plan";
     public const string JobDir = "--job-dir";
     public const string MaxItems = "--max-items";
@@ -203,6 +208,7 @@ public static class Cli
         string? recoverTemplate = null;
         string? runPlanPath = null;
         bool runPlanCommand = false;
+        string? goOn = null;
         string? supervisePlanPath = null;
         string? jobDir = null;
         int? maxItems = null;
@@ -383,6 +389,13 @@ public static class Cli
                         runPlanPath = "";
                     }
                     break;
+                case CliFlags.GoOn when i + 1 < args.Length:
+                    goOn = args[++i];
+                    break;
+                case CliFlags.GoOn:
+                    Console.Error.WriteLine("缺少序号: --go-on <n> 或 --go-on loop.steps:<n>");
+                    goOn = "";
+                    break;
                 case CliFlags.SupervisePlan when i + 1 < args.Length:
                     supervisePlanPath = args[++i];
                     break;
@@ -435,6 +448,7 @@ public static class Cli
             AskPrompt = askPrompt,
             RecoverTemplate = recoverTemplate,
             RunPlanPath = runPlanPath,
+            GoOn = goOn,
             SupervisePlanPath = supervisePlanPath,
             JobDir = jobDir,
             MaxItems = maxItems,
@@ -582,6 +596,7 @@ public static class Cli
         Console.WriteLine("  --ask                配合--config/--window:输出提示词+配置+屏幕OCR,整段丢给网页模型出plan");
         Console.WriteLine("  --mcp                stdio上跑MCP server,暴露observe/click/press给外部harness");
         Console.WriteLine("  run-plan <plan.json> 执行结构化扫描plan,逐卡OCR检查锚点并输出JSON结果");
+        Console.WriteLine("  --go-on <n>          配run-plan跳过start_steps前n步(0起)，用loop.steps:<n>跳过每轮前n步");
         Console.WriteLine("  --check-plan <path>  纯离线校验plan合法性,返回全部错误与lint警告,不执行");
         Console.WriteLine("  --reflect <plan.json> 循环监督走位:读小地图报停滞/偏航/到达/丢失,不接管方向,Ctrl+C退出");
         Console.WriteLine("  --supervise-plan <plan.json> 配 --job-dir 后台守护该plan,失败写 needs_help");
@@ -599,6 +614,7 @@ public static class Cli
         Console.WriteLine("  aga --config config/game.blank.ir.json --ticks 20 --loop start  # 跑Hypothesis产物");
         Console.WriteLine("  aga --observe \"<窗口标题>\" --config config/game.example.ir.json --ticks 30 --out build/observe.jsonl");
         Console.WriteLine("  aga run-plan config/asphalt/season-series.plan.json");
+        Console.WriteLine("  aga run-plan config/asphalt/daily-reward.plan.json --go-on 4  # 从start_steps第4步起");
         Console.WriteLine("  aga --list");
         Console.WriteLine("  aga --list-windows");
         Console.WriteLine("  aga --capture");

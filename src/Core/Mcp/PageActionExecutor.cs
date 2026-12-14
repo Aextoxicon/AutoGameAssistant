@@ -16,7 +16,8 @@ public sealed record PageActionResult(
     int Iterations,
     IReadOnlyList<PageActionItem> Items,
     string Stopped,
-    string? Error = null);
+    string? Error = null,
+    AgentRequest? AgentRequest = null);
 
 internal enum PageStepStatus
 {
@@ -33,19 +34,32 @@ public sealed class PageActionExecutor
     private GlobalKeyTracker? _globalKeys;
     // capture_label存下的标签名，供后续click_label使用
     private string? _label;
+    // call_agent挂起点交付的现场包，Run()据此覆盖终止状态
+    private AgentRequest? _agentRequest;
+    // once=true的call_agent已触发过的标识(path#index)，避免loop内每轮挂起
+    private HashSet<string> _agentFired = new(StringComparer.Ordinal);
 
-    public PageActionResult Run(PageActionPlan plan)
+    public PageActionResult Run(PageActionPlan plan, string goOnPath = GoOnStart, int goOnIndex = 0)
     {
         using GlobalHotkey hotkey = new();
-        return RunCore(plan, hotkey);
+        PageActionResult result = RunCore(plan, hotkey, goOnPath, goOnIndex);
+        // call_agent走到挂起点时带着现场包覆盖终止状态，运行期仍零模型
+        return _agentRequest is null
+            ? result
+            : result with { Success = false, Stopped = "agent_requested", AgentRequest = _agentRequest };
     }
 
-    private PageActionResult RunCore(PageActionPlan plan, GlobalHotkey hotkey)
+    public const string GoOnStart = "start_steps";
+    public const string GoOnLoop = "loop.steps";
+
+    private PageActionResult RunCore(PageActionPlan plan, GlobalHotkey hotkey, string goOnPath, int goOnIndex)
     {
         _globals = new GlobalClickTracker(plan.GlobalClicks.Count);
         _globalPixels = new GlobalPixelTracker(plan.GlobalPixels.Count);
         _globalKeys = new GlobalKeyTracker(plan.GlobalKeys.Count);
         _label = null;
+        _agentRequest = null;
+        _agentFired = new HashSet<string>(StringComparer.Ordinal);
         IntPtr hwnd = WindowFinder.FindByTitleSubstring(plan.Window);
         if (hwnd == IntPtr.Zero)
         {
@@ -61,7 +75,8 @@ public sealed class PageActionExecutor
         {
             Console.WriteLine("HOTKEY F12 registered (global)");
         }
-        if (!RunSteps(plan, plan.StartSteps, "start_steps", hwnd, injector, out PageStepStatus startStatus, out string error))
+        if (!RunSteps(plan, plan.StartSteps, "start_steps", hwnd, injector, out PageStepStatus startStatus, out string error,
+                goOnPath == GoOnStart ? goOnIndex : 0))
         {
             return Fail(plan.Window, "start_failed", 0, [], error);
         }
@@ -105,7 +120,8 @@ public sealed class PageActionExecutor
             if (visited.Add(fingerprint))
             {
                 newSinceWrap++;
-                if (!RunSteps(plan, plan.Loop.Steps, "loop.steps", hwnd, injector, out PageStepStatus status, out error))
+                if (!RunSteps(plan, plan.Loop.Steps, "loop.steps", hwnd, injector, out PageStepStatus status, out error,
+                        goOnPath == GoOnLoop ? goOnIndex : 0))
                 {
                     items.Add(new PageActionItem(i, fingerprint, "failed"));
                     return Fail(plan.Window, "step_failed", iterations, items, error);
@@ -164,14 +180,48 @@ public sealed class PageActionExecutor
         IntPtr hwnd,
         IKeyInjector injector,
         out PageStepStatus status,
-        out string error)
+        out string error,
+        int startAt = 0)
     {
         error = "";
         status = PageStepStatus.Continue;
         int consecutiveFailures = 0;
-        for (int i = 0; i < steps.Count; i++)
+        // goto_if只在同列表内跳转，label取首次出现位置；编译期已保证不重复且目标向前
+        Dictionary<string, int> labels = new(StringComparer.Ordinal);
+        for (int k = 0; k < steps.Count; k++)
+        {
+            string? label = steps[k].Label;
+            if (!string.IsNullOrWhiteSpace(label) && !labels.ContainsKey(label)) { labels[label] = k; }
+        }
+        for (int i = startAt; i < steps.Count; i++)
         {
             PageActionStep step = steps[i];
+            if (step.Action == "goto_if")
+            {
+                ObserveOutcome? gotoObs = McpTools.ObserveWindow(plan.Window, null);
+                string? page = gotoObs is null ? null : Recognize(plan, gotoObs.Lines);
+                if (ShouldGoto(step.GotoIf, page)
+                    && labels.TryGetValue(step.GotoIf!.Label, out int target) && target > i)
+                {
+                    i = target - 1;
+                }
+                consecutiveFailures = 0;
+                continue;
+            }
+            if (step.Action == "call_agent")
+            {
+                string fireKey = $"{path}#{i}";
+                if (step.Once && _agentFired.Contains(fireKey))
+                {
+                    consecutiveFailures = 0;
+                    continue;
+                }
+                status = BuildAgentRequest(plan, steps, path, i, startAt, step);
+                if (step.Once) { _agentFired.Add(fireKey); }
+                consecutiveFailures = 0;
+                if (status != PageStepStatus.Continue) { return true; }
+                continue;
+            }
             status = RunStep(plan, step, hwnd, injector, out error);
             if (status == PageStepStatus.Failed)
             {
@@ -194,6 +244,42 @@ public sealed class PageActionExecutor
             if (status != PageStepStatus.Continue) { return true; }
         }
         return true;
+    }
+
+    // call_agent:抓一帧带OCR,组装现场包后挂起,抓帧失败也交付带snapshot_error的包,不阻塞
+    private PageStepStatus BuildAgentRequest(
+        PageActionPlan plan,
+        IReadOnlyList<PageActionStep> steps,
+        string path,
+        int index,
+        int startAt,
+        PageActionStep step)
+    {
+        string snapshotPath = step.IncludeSnapshot
+            ? Path.Combine("build", $"call-agent-{path.Replace('.', '-')}-{index}.bmp")
+            : null!;
+        ObserveOutcome? obs = McpTools.ObserveWindow(plan.Window, null, snapshotPath);
+        List<AgentOcrLine> lines = [];
+        string? page = null;
+        if (obs is not null)
+        {
+            page = Recognize(plan, obs.Lines);
+            foreach (OcrLine line in obs.Lines)
+            {
+                lines.Add(new AgentOcrLine(line.Text, line.Confidence,
+                    line.Box.X, line.Box.Y, line.Box.Width, line.Box.Height));
+            }
+        }
+        List<string> prior = [];
+        for (int k = startAt; k < index; k++)
+        {
+            PageActionStep p = steps[k];
+            prior.Add(string.IsNullOrWhiteSpace(p.Label) ? p.Action : $"{p.Action}#{p.Label}");
+        }
+        _agentRequest = new AgentRequest(
+            step.Reason ?? "", step.Prompt ?? "", path, index, page, lines,
+            obs?.Snapshot, obs?.SnapshotError, prior);
+        return PageStepStatus.Stop;
     }
 
     internal static HsvBand? ToBand(PlanHsvBand? band) =>
@@ -506,6 +592,9 @@ public sealed class PageActionExecutor
 
     internal static bool ShouldCircuitBreak(int consecutiveFailures, int threshold) =>
         threshold <= 0 || consecutiveFailures >= threshold;
+
+    internal static bool ShouldGoto(GotoIfRule? rule, string? recognizedPage) =>
+        rule is not null && recognizedPage is not null && recognizedPage == rule.Page;
 
     internal static bool StopIfHit(IReadOnlyList<OcrLine> lines, int w, int h, PageActionStep step)
     {
@@ -1178,7 +1267,7 @@ public sealed class PageActionExecutor
                         if (ApplyGlobals(plan, hwnd, injector, current)) { current = McpTools.ObserveWindow(plan.Window, null); }
                         if (ShouldAcceptClickAtPage(plan, current?.Lines, step.Expect, step.ExpectAny)) { reached = true; break; }
                     }
-                    if (!McpTools.ClickAt(hwnd, step.AtPct![0], step.AtPct[1], new Win32FocusProbe(), injector, out _, out _, out error))
+                    if (!ClickRepeat(hwnd, step.AtPct![0], step.AtPct[1], EffectiveTimes(step), step.PressGapMs, injector, out error))
                     {
                         return PageStepStatus.Failed;
                     }
@@ -1200,7 +1289,7 @@ public sealed class PageActionExecutor
                 SleepWithGlobals(plan, hwnd, injector, step.WaitMs);
                 return PageStepStatus.Continue;
             }
-            if (!McpTools.ClickAt(hwnd, step.AtPct![0], step.AtPct[1], new Win32FocusProbe(), injector, out _, out _, out error))
+            if (!ClickRepeat(hwnd, step.AtPct![0], step.AtPct[1], EffectiveTimes(step), step.PressGapMs, injector, out error))
             {
                 return PageStepStatus.Failed;
             }
@@ -1304,7 +1393,7 @@ public sealed class PageActionExecutor
                 error = _label is null ? "click_label 没有识别到标签且未配置 at_pct 兜底" : $"label_map 缺少标签坐标: {_label}";
                 return PageStepStatus.Failed;
             }
-            if (!McpTools.ClickAt(hwnd, pct[0], pct[1], new Win32FocusProbe(), injector, out _, out _, out error))
+            if (!ClickRepeat(hwnd, pct[0], pct[1], EffectiveTimes(step), step.PressGapMs, injector, out error))
             {
                 return PageStepStatus.Failed;
             }
@@ -1316,7 +1405,7 @@ public sealed class PageActionExecutor
             obs ??= McpTools.ObserveWindow(plan.Window, null);
             if (obs is null) { error = "捕获失败"; return PageStepStatus.Failed; }
             if (!ClickIfHit(obs.Lines, obs.W, obs.H, step)) { return PageStepStatus.Continue; }
-            if (!McpTools.ClickAt(hwnd, step.AtPct![0], step.AtPct[1], new Win32FocusProbe(), injector, out _, out _, out error))
+            if (!ClickRepeat(hwnd, step.AtPct![0], step.AtPct[1], EffectiveTimes(step), step.PressGapMs, injector, out error))
             {
                 return PageStepStatus.Failed;
             }
@@ -1325,14 +1414,14 @@ public sealed class PageActionExecutor
         {
             double[] pct = step.AtPct ?? plan.ClosePct;
             if (pct.Length != 2
-                || !McpTools.ClickAt(hwnd, pct[0], pct[1], new Win32FocusProbe(), injector, out _, out _, out error))
+                || !ClickRepeat(hwnd, pct[0], pct[1], EffectiveTimes(step), step.PressGapMs, injector, out error))
             {
                 return PageStepStatus.Failed;
             }
         }
         else if (step.Action == "back")
         {
-            if (!TryClick(plan.Window, hwnd, "返回", "unique", injector, out _))
+            if (!TryClick(plan.Window, "返回", "unique", out _))
             {
                 double[] pct = step.BackPct ?? [0.91, 0.96];
                 if (pct.Length != 2
@@ -1346,14 +1435,19 @@ public sealed class PageActionExecutor
         {
             if (step.Action == "click")
             {
-                if (!TryClick(plan.Window, hwnd, step.Anchor!, step.Selection, injector, out error)) { return PageStepStatus.Failed; }
+                if (!TryClickPct(plan.Window, step.Anchor!, step.Selection, out double cx, out double cy, out error)
+                    || !ClickRepeat(hwnd, cx, cy, EffectiveTimes(step), step.PressGapMs, injector, out error))
+                {
+                    return PageStepStatus.Failed;
+                }
             }
             else
             {
                 bool clicked = false;
                 foreach (string anchor in step.Anchors)
                 {
-                    if (TryClick(plan.Window, hwnd, anchor, step.Selection, injector, out error))
+                    if (TryClickPct(plan.Window, anchor, step.Selection, out double cx, out double cy, out error)
+                        && ClickRepeat(hwnd, cx, cy, EffectiveTimes(step), step.PressGapMs, injector, out error))
                     {
                         clicked = true;
                         break;
@@ -1412,7 +1506,7 @@ public sealed class PageActionExecutor
         error = "";
         if (IsPage(plan, pageId)) { return true; }
         if (!EnsureForeground(hwnd, out error)) { return false; }
-        if (!TryClick(plan.Window, hwnd, "返回", "unique", injector, out _))
+        if (!TryClick(plan.Window, "返回", "unique", out _))
         {
             double[] pct = backPct ?? [0.91, 0.96];
             if (pct.Length != 2
@@ -1426,12 +1520,24 @@ public sealed class PageActionExecutor
 
     private static bool TryClick(
         string window,
-        IntPtr hwnd,
         string anchor,
         string selection,
-        IKeyInjector injector,
         out string error)
     {
+        return TryClickPct(window, anchor, selection, out double _, out double _, out error);
+    }
+
+    // 定位锚点但不点击，供双击等需要同一坐标连续点击的场景复用
+    private static bool TryClickPct(
+        string window,
+        string anchor,
+        string selection,
+        out double cx,
+        out double cy,
+        out string error)
+    {
+        cx = 0;
+        cy = 0;
         error = "";
         for (int attempt = 0; attempt < 3; attempt++)
         {
@@ -1440,7 +1546,9 @@ public sealed class PageActionExecutor
             if (obs is null) { error = "捕获失败"; continue; }
             if (McpTools.AnchorPct(obs.Lines, anchor, obs.W, obs.H) is { } pct)
             {
-                return McpTools.ClickAt(hwnd, pct.Cx, pct.Cy, new Win32FocusProbe(), injector, out _, out _, out error);
+                cx = pct.Cx;
+                cy = pct.Cy;
+                return true;
             }
             string target = TextNormalizer.Fold(anchor);
             List<OcrLine> hits = [.. obs.Lines.Where(x => TextNormalizer.Fold(x.Text).Contains(target, StringComparison.Ordinal))];
@@ -1451,14 +1559,38 @@ public sealed class PageActionExecutor
             OcrLine? hit = selection == "first" ? hits.FirstOrDefault() : hits.Count == 1 ? hits[0] : null;
             if (hit is not null)
             {
-                double cx = hit.Value.Box.CenterX / obs.W;
-                double cy = hit.Value.Box.CenterY / obs.H;
-                return McpTools.ClickAt(hwnd, cx, cy, new Win32FocusProbe(), injector, out _, out _, out error);
+                cx = hit.Value.Box.CenterX / obs.W;
+                cy = hit.Value.Box.CenterY / obs.H;
+                return true;
             }
             error = $"未找到锚点: {anchor}";
         }
         return false;
     }
+
+    // 同一坐标连点times次，间隔钳制在1s内保证双击语义
+    private static bool ClickRepeat(
+        IntPtr hwnd,
+        double cx,
+        double cy,
+        int times,
+        int gapMs,
+        IKeyInjector injector,
+        out string error)
+    {
+        error = "";
+        for (int i = 0; i < times; i++)
+        {
+            if (!McpTools.ClickAt(hwnd, cx, cy, new Win32FocusProbe(), injector, out _, out _, out error))
+            {
+                return false;
+            }
+            if (i + 1 < times) { Thread.Sleep(Math.Clamp(gapMs, 0, 1000)); }
+        }
+        return true;
+    }
+
+    private static int EffectiveTimes(PageActionStep step) => step.DoublePress ? 2 : Math.Max(1, step.Times);
 
     private static bool IsPage(PageActionPlan plan, string? pageId)
     {
