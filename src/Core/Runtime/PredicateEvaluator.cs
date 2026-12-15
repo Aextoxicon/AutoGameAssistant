@@ -19,8 +19,10 @@ public sealed class PredicateEvaluator
 {
     private readonly Dictionary<string, PixelRect> _rois;
     private readonly Dictionary<string, SentinelDef> _sentinels;
+    private readonly AnchorMatchOptions _match;
 
-    public PredicateEvaluator(CoordinateTable table, int frameWidth, int frameHeight)
+    // match缺省走Exact子串，模糊匹配需显式传入，默认不改变现有行为
+    public PredicateEvaluator(CoordinateTable table, int frameWidth, int frameHeight, AnchorMatchOptions? match = null)
     {
         _rois = table.Rois
             .Where(x => x.Pct.Length >= 4)
@@ -29,6 +31,7 @@ public sealed class PredicateEvaluator
                 x => PixelRect.FromPct(x.Pct, frameWidth, frameHeight),
                 StringComparer.Ordinal);
         _sentinels = table.Sentinels.ToDictionary(x => x.Id, StringComparer.Ordinal);
+        _match = match ?? new AnchorMatchOptions();
     }
 
     public bool Evaluate(Predicate predicate, ObservationEvidence evidence)
@@ -64,11 +67,17 @@ public sealed class PredicateEvaluator
         foreach (OcrLine line in evidence.Lines)
         {
             if (!wholeScreen && !roi.ContainsCenter(line.Box.CenterX, line.Box.CenterY)) { continue; }
-            if (TextNormalizer.Match(line.Text).Contains(target, StringComparison.Ordinal)) { hits.Add(line); }
+            if (Matches(line, predicate, target)) { hits.Add(line); }
         }
 
         return hits;
     }
+
+    // 匹配模式分流：Exact走现有子串，Fuzzy走字符级容错，默认分支保持原逻辑
+    private bool Matches(OcrLine line, Predicate predicate, string target) =>
+        _match.Mode == AnchorMatchMode.Fuzzy
+            ? FuzzyTextMatcher.Matches(line.Text, predicate.Text, _match)
+            : TextNormalizer.Match(line.Text).Contains(target, StringComparison.Ordinal);
 
     private bool OcrContains(Predicate predicate, ObservationEvidence evidence) =>
         MatchLines(predicate, evidence).Count > 0;

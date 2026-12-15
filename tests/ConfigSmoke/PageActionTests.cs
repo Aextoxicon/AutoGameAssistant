@@ -153,7 +153,7 @@ public class PageActionTests
         Assert.Contains("\"errors\":[", text);
         Assert.Contains("expect", text);
         Assert.Contains("完全相同", text);
-        Assert.False(text.Contains("\"stats\""));
+        Assert.DoesNotContain("\"stats\"", text);
     }
 
     [Fact]

@@ -131,4 +131,41 @@ public class PredicateEvaluatorTests
 
         Assert.False(Evaluator().Evaluate(predicate, Evidence(signals: "distance")));
     }
+
+    [Fact]
+    public void ExactMode_IgnoresOcrNoise()
+    {
+        // 默认Exact子串：错一字不命中，保持现有确定性行为
+        Predicate predicate = new() { Op = PredicateOp.OcrContains, Source = "c3", Text = "完成任务" };
+        ObservationEvidence evidence = Evidence([Line("完成仟务", 600, 30)]);
+
+        Assert.False(Evaluator().Evaluate(predicate, evidence));
+    }
+
+    [Fact]
+    public void FuzzyMode_MatchesOcrNoise()
+    {
+        Predicate predicate = new() { Op = PredicateOp.OcrContains, Source = "c3", Text = "完成任务" };
+        ObservationEvidence evidence = Evidence([Line("完成仟务", 600, 30)]);
+        PredicateEvaluator evaluator = new(Table(), FrameWidth, FrameHeight,
+            new AnchorMatchOptions(AnchorMatchMode.Fuzzy));
+
+        Assert.True(evaluator.Evaluate(predicate, evidence));
+    }
+
+    [Fact]
+    public void FuzzyMode_StillRespectsRoiAndNegate()
+    {
+        Predicate predicate = new()
+        {
+            Op = PredicateOp.OcrContains, Source = "c3", Text = "完成任务", Negate = true
+        };
+        PredicateEvaluator evaluator = new(Table(), FrameWidth, FrameHeight,
+            new AnchorMatchOptions(AnchorMatchMode.Fuzzy));
+
+        // 行在ROI内且模糊命中，取反后为false
+        Assert.False(evaluator.Evaluate(predicate, Evidence([Line("完成仟务", 600, 30)])));
+        // 行在ROI外不参与，未命中，取反后为true
+        Assert.True(evaluator.Evaluate(predicate, Evidence([Line("完成仟务", 200, 800)])));
+    }
 }

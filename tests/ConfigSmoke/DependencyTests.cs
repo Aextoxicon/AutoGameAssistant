@@ -13,10 +13,26 @@ public class DependencyTests
     [Fact]
     public void Catalog_Covers_ThreeProcessBoundaries_And_P0IsReal()
     {
+        // 三个进程边界各有关键依赖，而不是模糊的数量下限
         Assert.Contains(DependencyCatalog.Items, x => x.Process == "core");
         Assert.Contains(DependencyCatalog.Items, x => x.Process == "tooling");
         Assert.Contains(DependencyCatalog.Items, x => x.Process == "observer");
-        Assert.True(DependencyCatalog.Items.Count >= 19);
+        // 关键依赖项必须按 Id+Kind 声明存在，清单是权威表，缺失即失败
+        Assert.Contains(DependencyCatalog.Items, x => x.Id == "wgc_capture" && x.Kind == "native_dll");
+        Assert.Contains(DependencyCatalog.Items, x => x.Id == "simd_paddleocr" && x.Kind == "pure_code");
+        Assert.Contains(DependencyCatalog.Items, x => x.Id == "embedding_index" && x.Kind == "offline_index");
+        Assert.Contains(DependencyCatalog.Items, x => x.Id == "send_input" && x.Kind == "os_api");
+        Assert.Contains(DependencyCatalog.Items, x => x.Id == "trace_tail" && x.Kind == "bcl_file");
+        // Id 全局唯一，重复声明即失败
+        Assert.Equal(
+            DependencyCatalog.Items.Count,
+            DependencyCatalog.Items.Select(x => x.Id).Distinct().Count());
+        // 字段完整性与状态合法性
+        Assert.All(DependencyCatalog.Items, x => Assert.False(string.IsNullOrWhiteSpace(x.Id)));
+        Assert.All(DependencyCatalog.Items, x => Assert.False(string.IsNullOrWhiteSpace(x.Process)));
+        Assert.All(DependencyCatalog.Items, x => Assert.False(string.IsNullOrWhiteSpace(x.Kind)));
+        Assert.All(DependencyCatalog.Items, x => Assert.Contains(x.Status, new[] { "real", "stub", "planned" }));
+        // P0 项必须真实现且归属 core
         Assert.All(DependencyCatalog.Items.Where(x => x.P0), x => Assert.Equal("real", x.Status));
         Assert.All(DependencyCatalog.Items.Where(x => x.P0), x => Assert.Equal("core", x.Process));
     }

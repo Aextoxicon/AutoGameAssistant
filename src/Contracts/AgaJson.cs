@@ -33,7 +33,7 @@ public static class AgaJson
         if (config?.Extra is not null)
         {
             string? unknown = config.Extra.Keys.FirstOrDefault(
-                k => !k.StartsWith("_", StringComparison.Ordinal));
+                k => !k.StartsWith('_'));
             if (unknown is not null)
             {
                 throw new JsonException($"未知配置字段: {unknown}");

@@ -370,15 +370,19 @@ public class SpatialTests
             Fill(buf, 40, 40, 50);
             // 目标圈：浅青高饱和亮环，画成连通圆环
             for (int y = 58; y <= 82; y++)
-            for (int x = 78; x <= 102; x++)
+            {
+                for (int x = 78; x <= 102; x++)
             {
                 int dx = x - 90, dy = y - 70;
                 int d2 = dx * dx + dy * dy;
                 if (d2 >= 49 && d2 <= 121) { Set(buf, w, x, y, 132, 247, 255); }
             }
+            }
             // 远处小噪点，面积更小不应被选
             for (int y = 200; y <= 203; y++)
-            for (int x = 220; x <= 223; x++) { Set(buf, w, x, y, 132, 247, 255); }
+            {
+                for (int x = 220; x <= 223; x++) { Set(buf, w, x, y, 132, 247, 255); }
+            }
         });
 
         var band = new HsvBand(88, 98, 50, 160, 200, 255);
