@@ -26,14 +26,23 @@ build-aot.bat 261130
 # MCP 服务
 dist\aga.exe --mcp
 
+# 离线校验 plan（全量错误 + lint 警告，不碰窗口）
+dist\aga.exe --check-plan config\asphalt\daily-reward.plan.json
+
 # 执行页面动作 plan（非提权；高完整性级别游戏窗口会被 UIPI 拦截）
 dist\aga.exe run-plan config\asphalt\daily-reward.plan.json
+
+# 从中间续跑（跳过 start_steps 前 3 步）
+dist\aga.exe run-plan config\asphalt\daily-reward.plan.json --go-on 3
+
+# 只读走位监督（零输入注入）
+dist\aga.exe --reflect config\nte\walk-to-dialog.plan.json
 
 # 查看帮助
 dist\aga.exe --help
 ```
 
-高完整性级别的游戏窗口需要提权跑 plan：通过 DSH 插件工具 `aga_run_elevated(plan=...)`，或命令行 `powershell -NoProfile -ExecutionPolicy Bypass -File tools/dsh-aga-mcp/elevated-run.ps1 -Plan <plan.json>`。提权脚本用 `%LOCALAPPDATA%\AGA\bin\aga-runner.exe`（与 MCP 用的 `aga.exe` 是同一二进制的两份副本——MCP 常驻进程会锁住 `aga.exe`，无法热替换）。更新时把新 `dist\aga.exe` 同时复制成 `bin\aga.exe` 与 `bin\aga-runner.exe`，并重载插件。
+高完整性级别的游戏窗口需要提权跑 plan：通过 DSH 插件工具 `aga_run_elevated(plan=...)`，或命令行 `powershell -NoProfile -ExecutionPolicy Bypass -File tools/dsh-aga-mcp/elevated-run.ps1 -Plan <plan.json>`。MCP 常驻（`aga.exe --mcp`）与提权跑 plan（`aga.exe run-plan`）共用 `%LOCALAPPDATA%\AGA\bin\aga.exe` 这一份二进制——Windows 允许多进程同时读执行同一 exe。覆盖 `aga.exe` 时它可能被 MCP 常驻进程锁住，所以更新二进制必须先停掉 MCP（重载插件 / 关掉侧栏连接），拷完再重启。观测类工具（`--read`/`--capture`/`aga_observe`）不需要提权。
 
 ### plan 中的事件驱动等待
 
@@ -45,6 +54,15 @@ dist\aga.exe --help
 ```
 
 `wait` 每 300ms 抓帧 OCR：默认任一锚点命中即停，`until_gone:true` 时等全部锚点消失。按页面 id 等待仍用 `expect`/`expect_any`。详见 `tools/dsh-aga-mcp/docs/DETAIL.md` 与 `skills/SKILL.md`。
+
+### plan 控制流
+
+| 动作 | 用法 |
+|---|---|
+| `goto_if` | 按页面识别结果跳到同段内更靠后的 `label`；只支持 `start_steps` / `loop.steps` / `loop.advance_steps` 内向前跳，编译期校验目标合法性（非法 exit 65） |
+| `call_agent` | 挂起并交付现场包（退出码 70），输出 `reason`/`prompt`/`ocr_lines`/`snapshot` 等供 harness 离线判定；`once:true` 让 loop 内只首轮挂起 |
+
+两者由 CLI `run-plan`/`--check-plan` 与 MCP `aga_run_plan` 共同支持。语法细节见 `skills/SKILL.md`。
 
 ## 测试
 

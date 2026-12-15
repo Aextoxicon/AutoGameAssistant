@@ -9,6 +9,9 @@
 | `aga_press` | verb → key_map 发动作键或滚轮（`WheelUp`/`WheelDown` = ±120 一格），`times` 控制连按/格数，回 `changed` 画面变化回执 |
 | `aga_compile` | 语义 plan（steps/verb/loop）→ 抓帧补坐标 → 编译 IR |
 | `aga_pick` | 按 pct/at 取色回 ROI + HSV 哨兵片段，`wide` 标记渐变 |
+| `aga_drag` | 按住左键从 from 拖到 to（pct 坐标），用于翻页等手势 |
+| `aga_spatial` | 小地图空间读数：箭头朝向 + 目标方位 + 可走距离，给走/转(dx)建议 |
+| `aga_validate_plan` | 纯离线校验 plan 合法性（与执行同一编译器），返回全部 errors 与 lint warnings；改完 plan 先跑这个 |
 | `aga_run_plan` | 前台执行通用页面动作 plan |
 | `aga_job_start` | 准备后台 plan 任务，返回 `job_id`、`status_path` 和 `launch_command` |
 

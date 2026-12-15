@@ -467,6 +467,59 @@ public class McpTests
     }
 
     [Fact]
+    public void Handle_RunPlanSchema_ExposesControlFlowFields()
+    {
+        string response = McpServer.Handle("{\"jsonrpc\":\"2.0\",\"id\":13,\"method\":\"tools/list\"}");
+        using JsonDocument document = JsonDocument.Parse(response);
+        JsonElement tools = document.RootElement.GetProperty("result").GetProperty("tools");
+        JsonElement runPlan = tools.EnumerateArray().Single(x => x.GetProperty("name").GetString() == "aga_run_plan");
+        List<JsonElement> stepSchemas = [];
+        CollectStepSchemas(runPlan.GetProperty("inputSchema"), stepSchemas);
+
+        Assert.Equal(3, stepSchemas.Count);
+        foreach (JsonElement step in stepSchemas)
+        {
+            JsonElement properties = step.GetProperty("properties");
+            string[] actions = properties.GetProperty("action").GetProperty("enum")
+                .EnumerateArray().Select(x => x.GetString()!).ToArray();
+            Assert.Contains("goto_if", actions);
+            Assert.Contains("call_agent", actions);
+            foreach (string field in new[] { "label", "goto_if", "reason", "prompt", "include_snapshot", "once" })
+            {
+                Assert.True(properties.TryGetProperty(field, out _), field);
+            }
+        }
+
+        JsonElement gotoIf = stepSchemas[0].GetProperty("properties").GetProperty("goto_if");
+        Assert.Equal(2, gotoIf.GetProperty("required").GetArrayLength());
+    }
+
+    private static void CollectStepSchemas(JsonElement node, List<JsonElement> found)
+    {
+        if (node.ValueKind == JsonValueKind.Object)
+        {
+            if (node.TryGetProperty("properties", out JsonElement properties)
+                && properties.TryGetProperty("action", out JsonElement action)
+                && action.ValueKind == JsonValueKind.Object
+                && action.TryGetProperty("enum", out _))
+            {
+                found.Add(node);
+            }
+            foreach (JsonProperty property in node.EnumerateObject())
+            {
+                CollectStepSchemas(property.Value, found);
+            }
+        }
+        else if (node.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement item in node.EnumerateArray())
+            {
+                CollectStepSchemas(item, found);
+            }
+        }
+    }
+
+    [Fact]
     public void Handle_UnknownMethodReturnsError()
     {
         string response = McpServer.Handle("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"nope\"}");
