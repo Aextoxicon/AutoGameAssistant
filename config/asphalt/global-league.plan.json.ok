@@ -1,307 +1,392 @@
-﻿{
-    "window":  "Asphalt - v",
-    "pages":  {
-                  "league":  {
-                                 "anchors":  [
-                                                 "做好准备",
-                                                 "系列赛分数",
-                                                 "下一里程碑"
-                                             ]
-                             },
-                  "multi_home":  {
-                                     "anchors":  [
-                                                     "赛季系列赛",
-                                                     "本地比赛",
-                                                     "私人",
-                                                     "分屏",
-                                                     "每日赛事",
-                                                     "多人游戏",
-                                                     "退出游戏"
-                                                 ]
-                                 },
-                  "car_select":  {
-                                     "anchors":  [
-                                                     "图纸",
-                                                     "免费试驾",
-                                                     "筛选条件"
-                                                 ]
-                                 },
-                  "car_detail":  {
-                                     "anchors":  [
-                                                     "性能分",
-                                                     "适用联赛",
-                                                     "最大速度"
-                                                 ]
-                                 },
-                  "race":  {
-                               "anchors":  [
-                                               "TOUCHDRIVE",
-                                               "路程",
-                                               "KM/H"
-                                           ],
-                               "identity_pct":  [
-                                                    0.05,
-                                                    0.04,
-                                                    0.25,
-                                                    0.13
-                                                ]
-                           },
-                  "results":  {
-                                  "anchors":  [
-                                                  "获胜者！",
-                                                  "你的排名",
-                                                  "你的用时"
-                                              ]
-                              },
-                  "rewards":  {
-                                  "anchors":  [
-                                                  "比赛奖励",
-                                                  "已完成比赛",
-                                                  "观看广告"
-                                              ]
-                              },
-                  "tier":  {
-                               "anchors":  [
-                                               "保持该联赛级别",
-                                               "黄金包",
-                                               "白银包"
-                                           ]
-                           }
-              },
-    "global_keys":  [
-                        {
-                            "anchors":  [
-                                            "连接失败",
-                                            "无法连接",
-                                            "连接中断",
-                                            "网络错误",
-                                            "连接超时"
-                                        ],
-                            "key":  "Escape",
-                            "cooldown_ms":  4000
-                        }
-                    ],
-    "start_steps":  [
-                        {
-                            "action":  "click_at",
-                            "at_pct":  [
-                                           0.92,
-                                           0.975
-                                       ],
-                            "optional":  true,
-                            "skip_if_pages":  [
-                                                  "league",
-                                                  "multi_home"
-                                              ],
-                            "wait_ms":  1500
-                        },
-                        {
-                            "action":  "click_any",
-                            "anchors":  [
-                                            "继续",
-                                            "错失机会"
-                                        ],
-                            "optional":  true,
-                            "skip_if_pages":  [
-                                                  "league",
-                                                  "multi_home"
-                                              ],
-                            "wait_ms":  1200
-                        },
-                        {
-                            "action":  "wait",
-                            "wait_ms":  500,
-                            "expect_any":  [
-                                               "league",
-                                               "multi_home"
-                                           ],
-                            "timeout_ms":  15000,
-                            "optional":  true
-                        },
-                        {
-                            "action":  "click_any",
-                            "anchors":  [
-                                            "多人游戏"
-                                        ],
-                            "optional":  true,
-                            "skip_if_pages":  [
-                                                  "league",
-                                                  "car_select",
-                                                  "car_detail",
-                                                  "race",
-                                                  "results",
-                                                  "rewards"
-                                              ],
-                            "wait_ms":  2000
-                        },
-                        {
-                            "action":  "click_at",
-                            "at_pct":  [
-                                           0.16,
-                                           0.683
-                                       ],
-                            "skip_if_pages":  [
-                                                  "league",
-                                                  "car_select",
-                                                  "car_detail",
-                                                  "race",
-                                                  "results",
-                                                  "rewards"
-                                              ],
-                            "expect":  "league",
-                            "wait_ms":  2500,
-                            "timeout_ms":  20000
-                        }
-                    ],
-    "loop":  {
-                 "page":  "league",
-                 "max_iterations":  1,
-                 "return_to_start":  true,
-                 "steps":  [
-                               {
-                                   "action":  "stop_if",
-                                   "anchors":  [
-                                                   "所有里程碑已完成",
-                                                   "全部里程碑已完成",
-                                                   "已达最高里程碑"
-                                               ]
-                               },
-                               {
-                                   "action":  "click_any",
-                                   "anchors":  [
-                                                   "稍后领取",
-                                                   "你获得了这些奖励",
-                                                   "你的俱乐部达成了该里程碑",
-                                                   "恭喜"
-                                               ],
-                                   "optional":  true,
-                                   "wait_ms":  1800
-                               },
-                               {
-                                   "action":  "click_any",
-                                   "anchors":  [
-                                                   "做好准备",
-                                                   "准备好"
-                                               ],
-                                   "optional":  true,
-                                   "wait_ms":  2500
-                               },
-                               {
-                                   "action":  "wait",
-                                   "wait_ms":  1500,
-                                   "expect_any":  [
-                                                      "car_select",
-                                                      "car_detail"
-                                                  ],
-                                   "timeout_ms":  12000,
-                                   "optional":  true
-                               },
-                               {
-                                   "action":  "click_any",
-                                   "anchors":  [
-                                                   "最高"
-                                               ],
-                                   "selection":  "first",
-                                   "optional":  true,
-                                   "wait_ms":  2000
-                               },
-                               {
-                                   "action":  "click_if",
-                                   "anchors":  [
-                                                   "开始",
-                                                   "阡始"
-                                               ],
-                                   "at_pct":  [
-                                                  0.886,
-                                                  0.868
-                                              ],
-                                   "wait_ms":  1500
-                               },
-                               {
-                                   "action":  "wait",
-                                   "wait_ms":  800,
-                                   "expect":  "race",
-                                   "timeout_ms":  60000,
-                                   "optional":  true
-                               },
-                               {
-                                   "action":  "press",
-                                   "key":  "Space",
-                                   "double_press":  true,
-                                   "press_gap_ms":  500,
-                                   "interval_ms":  600,
-                                   "timeout_ms":  240000,
-                                   "expect":  "results",
-                                   "skip_if_pages":  [
-                                                         "league",
-                                                         "car_select",
-                                                         "car_detail"
-                                                     ]
-                               },
-                               {
-                                   "action":  "wait",
-                                   "wait_ms":  1500,
-                                   "expect":  "results",
-                                   "timeout_ms":  15000,
-                                   "optional":  true
-                               },
-                               {
-                                   "action":  "click_any",
-                                   "anchors":  [
-                                                   "继续",
-                                                   "错失机会"
-                                               ],
-                                   "optional":  true,
-                                   "wait_ms":  1600
-                               },
-                               {
-                                   "action":  "click_any",
-                                   "anchors":  [
-                                                   "继续",
-                                                   "观看广告",
-                                                   "错失机会"
-                                               ],
-                                   "optional":  true,
-                                   "wait_ms":  1800
-                               },
-                               {
-                                   "action":  "click_any",
-                                   "anchors":  [
-                                                   "继续",
-                                                   "错失机会"
-                                               ],
-                                   "optional":  true,
-                                   "wait_ms":  1400
-                               },
-                               {
-                                   "action":  "click_any",
-                                   "anchors":  [
-                                                   "错失机会",
-                                                   "继续"
-                                               ],
-                                   "optional":  true,
-                                   "wait_ms":  1600
-                               },
-                               {
-                                   "action":  "click_if",
-                                   "anchors":  [
-                                                   "你获得了这些奖励",
-                                                   "恭喜"
-                                               ],
-                                   "at_pct":  [
-                                                  0.891,
-                                                  0.855
-                                              ],
-                                   "optional":  true,
-                                   "wait_ms":  1800
-                               },
-                               {
-                                   "action":  "wait",
-                                   "wait_ms":  1000,
-                                   "expect":  "league",
-                                   "timeout_ms":  25000,
-                                   "optional":  true
-                               }
-                           ]
-             }
+{
+  "window": "Asphalt - v",
+  "pages": {
+    "league": {
+      "anchors": [
+        "做好准备",
+        "系列赛分数",
+        "下一里程碑",
+        "排行榜"
+      ]
+    },
+    "multi_home": {
+      "anchors": [
+        "赛季系列赛",
+        "本地比赛",
+        "私人",
+        "分屏",
+        "每日赛事",
+        "多人游戏"
+      ]
+    },
+    "car_select": {
+      "anchors": [
+        "图纸",
+        "免费试驾",
+        "筛选条件",
+        "返回"
+      ]
+    },
+    "car_detail": {
+      "anchors": [
+        "性能分",
+        "适用联赛",
+        "最大速度",
+        "开始",
+        "返回"
+      ]
+    },
+    "race": {
+      "anchors": [
+        "TOUCHDRIVE",
+        "KM/H"
+      ],
+      "identity_pct": [
+        0.05,
+        0.04,
+        0.25,
+        0.13
+      ]
+    },
+    "results": {
+      "anchors": [
+        "获胜者！",
+        "你的排名",
+        "你的用时"
+      ]
+    },
+    "rewards": {
+      "anchors": [
+        "比赛奖励",
+        "已完成比赛",
+        "观看广告"
+      ]
+    }
+  },
+  "label_map": {
+    "BRONZE": [
+      0.523,
+      0.148
+    ],
+    "SILVER": [
+      0.567,
+      0.148
+    ],
+    "GOLD": [
+      0.609,
+      0.148
+    ],
+    "PLATINUM": [
+      0.654,
+      0.148
+    ],
+    "CHAMPIONSHIP": [
+      0.697,
+      0.148
+    ]
+  },
+  "global_keys": [
+    {
+      "anchors": [
+        "连接失败",
+        "无法连接",
+        "连接中断",
+        "网络错误",
+        "连接超时"
+      ],
+      "key": "Escape",
+      "cooldown_ms": 4000
+    },
+    {
+      "anchors": [
+        "通行证"
+      ],
+      "key": "Escape",
+      "cooldown_ms": 6000,
+      "region_pct": [
+        0,
+        0,
+        1,
+        0.85
+      ],
+      "exclude_pages": [
+        "league"
+      ]
+    }
+  ],
+  "start_steps": [
+    {
+      "action": "click_at",
+      "at_pct": [
+        0.92,
+        0.975
+      ],
+      "optional": true,
+      "skip_if_pages": [
+        "league",
+        "multi_home"
+      ],
+      "wait_ms": 1200
+    },
+    {
+      "action": "click_any",
+      "anchors": [
+        "继续",
+        "错失机会"
+      ],
+      "optional": true,
+      "skip_if_pages": [
+        "league",
+        "multi_home"
+      ],
+      "wait_ms": 1000
+    },
+    {
+      "action": "wait",
+      "wait_ms": 500,
+      "expect_any": [
+        "league",
+        "multi_home"
+      ],
+      "timeout_ms": 15000,
+      "optional": true
+    },
+    {
+      "action": "click_any",
+      "anchors": [
+        "多人游戏"
+      ],
+      "optional": true,
+      "skip_if_pages": [
+        "league",
+        "car_select",
+        "car_detail",
+        "race",
+        "results",
+        "rewards"
+      ],
+      "wait_ms": 1800
+    },
+    {
+      "action": "click_at",
+      "at_pct": [
+        0.16,
+        0.683
+      ],
+      "skip_if_pages": [
+        "league",
+        "car_select",
+        "car_detail",
+        "race",
+        "results",
+        "rewards"
+      ],
+      "expect": "league",
+      "wait_ms": 2000,
+      "timeout_ms": 20000
+    }
+  ],
+  "loop": {
+    "page": "league",
+    "max_iterations": 2,
+    "return_to_start": true,
+    "steps": [
+      {
+        "action": "stop_if",
+        "anchors": [
+          "所有里程碑已完成",
+          "全部里程碑已完成",
+          "已达最高里程碑",
+          "已达最终里程碑",
+          "里程碑已全部完成"
+        ]
+      },
+      {
+        "action": "click_any",
+        "anchors": [
+          "稍后领取",
+          "你获得了这些奖励",
+          "恭喜",
+          "你的俱乐部达成了该里程碑"
+        ],
+        "optional": true,
+        "wait_ms": 800
+      },
+      {
+        "action": "capture_label",
+        "timeout_ms": 3000,
+        "optional": true
+      },
+      {
+        "action": "click_any",
+        "anchors": [
+          "做好准备",
+          "准备好"
+        ],
+        "expect": "car_select",
+        "wait_ms": 1800,
+        "timeout_ms": 15000
+      },
+      {
+        "action": "press",
+        "key": "q",
+        "wait_ms": 900
+      },
+      {
+        "action": "click_label",
+        "at_pct": [
+          0.609,
+          0.148
+        ],
+        "wait_ms": 1200
+      },
+      {
+        "action": "click_any",
+        "anchors": [
+          "免费试驾"
+        ],
+        "selection": "first",
+        "expect": "car_detail",
+        "wait_ms": 1500,
+        "timeout_ms": 15000
+      },
+      {
+        "action": "click_if",
+        "anchors": [
+          "跳过",
+          "获取图纸",
+          "获取钥匙"
+        ],
+        "at_pct": [
+          0.935,
+          0.465
+        ],
+        "wait_ms": 900
+      },
+      {
+        "action": "click_if",
+        "anchors": [
+          "跳过",
+          "获取图纸",
+          "获取钥匙"
+        ],
+        "at_pct": [
+          0.936,
+          0.466
+        ],
+        "wait_ms": 900
+      },
+      {
+        "action": "click_if",
+        "anchors": [
+          "跳过",
+          "获取图纸",
+          "获取钥匙"
+        ],
+        "at_pct": [
+          0.937,
+          0.467
+        ],
+        "wait_ms": 900
+      },
+      {
+        "action": "click_if",
+        "anchors": [
+          "开始",
+          "開始"
+        ],
+        "at_pct": [
+          0.886,
+          0.868
+        ],
+        "expect": "race",
+        "wait_ms": 1000,
+        "timeout_ms": 60000
+      },
+      {
+        "action": "press",
+        "key": "Space",
+        "double_press": true,
+        "press_gap_ms": 500,
+        "interval_ms": 600,
+        "timeout_ms": 240000,
+        "expect": "results",
+        "skip_if_pages": [
+          "league",
+          "car_select",
+          "car_detail"
+        ]
+      },
+      {
+        "action": "wait",
+        "wait_ms": 1500,
+        "expect": "results",
+        "timeout_ms": 15000,
+        "optional": true
+      },
+      {
+        "action": "click_any",
+        "anchors": [
+          "继续",
+          "错失机会"
+        ],
+        "optional": true,
+        "wait_ms": 1200
+      },
+      {
+        "action": "click_any",
+        "anchors": [
+          "继续",
+          "观看广告",
+          "错失机会"
+        ],
+        "optional": true,
+        "wait_ms": 1200
+      },
+      {
+        "action": "click_any",
+        "anchors": [
+          "继续",
+          "错失机会"
+        ],
+        "optional": true,
+        "wait_ms": 1200
+      },
+      {
+        "action": "click_any",
+        "anchors": [
+          "错失机会",
+          "继续"
+        ],
+        "optional": true,
+        "wait_ms": 1200
+      },
+      {
+        "action": "click_any",
+        "anchors": [
+          "你获得了这些奖励",
+          "恭喜",
+          "继续"
+        ],
+        "optional": true,
+        "wait_ms": 1000
+      },
+      {
+        "action": "press",
+        "key": "Escape",
+        "optional": true,
+        "skip_if_pages": [
+          "league"
+        ],
+        "wait_ms": 1000
+      },
+      {
+        "action": "wait",
+        "wait_ms": 1000,
+        "expect": "league",
+        "timeout_ms": 25000,
+        "optional": true
+      }
+    ]
+  }
 }
