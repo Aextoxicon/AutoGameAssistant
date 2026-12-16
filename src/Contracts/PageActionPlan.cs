@@ -122,6 +122,16 @@ public sealed record AgentRequest(
     string? SnapshotError,
     IReadOnlyList<string> PriorSteps);
 
+// --patch-plan的补丁描述:只允许replace/insert/delete单步，全局段禁改
+public sealed record PlanPatch(
+    string Op,
+    string Section,
+    int Index,
+    PageActionStep? Step,
+    int? MinIndex,
+    string? Baseline,
+    bool? DryRun);
+
 public sealed class PageActionStep
 {
     public string Action { get; set; } = "";

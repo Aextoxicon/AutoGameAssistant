@@ -400,6 +400,13 @@ dotnet_diagnostic.IL2026.severity = error
 dotnet_diagnostic.IL3050.severity = error
 # 项目约定私有字段带下划线(_rois/_sentinels)，CA1707 是纯噪音，关闭
 dotnet_diagnostic.CA1707.severity = none
+# 未实例化内部类型：审计用，warning 保持常开（需 Directory.Build.props 的 AnalysisModePerformance=All 启用）
+dotnet_diagnostic.CA1812.severity = warning
+# InternalsVisibleTo 会让 CA1812 整体静默，强制照常分析
+dotnet_code_quality.CA1812.ignore_internalsvisibleto = true
+# Performance=All 档位带来的两类噪音：属性返回数组在 DTO 上是常规模式，交错数组收益低
+dotnet_diagnostic.CA1819.severity = none
+dotnet_diagnostic.CA1814.severity = suggestion
 # 纯风格噪音降为建议不强制；资源/性能类保持 warning 待人工清(CA1816/CA1861)
 dotnet_diagnostic.CA1050.severity = suggestion
 dotnet_diagnostic.CA1822.severity = suggestion

@@ -20,7 +20,22 @@ namespace AutoGameAssistant.Contracts;
 [JsonSerializable(typeof(VlmProfile))]
 [JsonSerializable(typeof(NominationDraft))]
 [JsonSerializable(typeof(PageActionPlan))]
+[JsonSerializable(typeof(PageActionStep))]
+[JsonSerializable(typeof(PlanPatch))]
 public partial class AgaJsonContext : JsonSerializerContext
+{
+}
+
+// 补丁落盘用缩进序列化，命名与忽略策略和AgaJsonContext保持一致
+[JsonSourceGenerationOptions(
+    WriteIndented = true,
+    PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower,
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    ReadCommentHandling = JsonCommentHandling.Skip,
+    AllowTrailingCommas = true)]
+[JsonSerializable(typeof(PageActionStep))]
+public partial class AgaJsonIndentContext : JsonSerializerContext
 {
 }
 
@@ -63,6 +78,9 @@ public static class AgaJson
 
     public static PageActionPlan? ParsePageActionPlan(string text) =>
         JsonSerializer.Deserialize(text, AgaJsonContext.Default.PageActionPlan);
+
+    public static PlanPatch? ParsePlanPatch(string text) =>
+        JsonSerializer.Deserialize(text, AgaJsonContext.Default.PlanPatch);
 
     public static byte[] SerializeConfig(GameConfig config) =>
         JsonSerializer.SerializeToUtf8Bytes(config, AgaJsonContext.Default.GameConfig);

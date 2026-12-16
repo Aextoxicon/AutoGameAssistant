@@ -47,6 +47,10 @@ public sealed record CliOptions(
     // --check-plan只做plan编译校验，不执行
     public string? CheckPlanPath { get; init; }
 
+    // --patch-plan按补丁改单步，配合--patch-file，全局段禁改
+    public string? PatchPlanPath { get; init; }
+    public string? PatchFilePath { get; init; }
+
     // --reflect循环监督走位:只读小地图报停滞/偏航/到达，不接管方向
     public string? ReflectPlanPath { get; init; }
 
@@ -154,6 +158,8 @@ public static class CliFlags
     public const string ListWindows = "--list-windows";
     public const string Check = "--check";
     public const string CheckPlan = "--check-plan";
+    public const string PatchPlan = "--patch-plan";
+    public const string PatchFile = "--patch-file";
     public const string Reflect = "--reflect";
     public const string ShortHelp = "-h";
     public const string Help = "--help";
@@ -171,6 +177,8 @@ public static class Cli
         bool list = false;
         bool check = false;
         string? checkPlanPath = null;
+        string? patchPlanPath = null;
+        string? patchFilePath = null;
         string? reflectPlanPath = null;
         bool help = false;
         bool deps = false;
@@ -373,6 +381,20 @@ public static class Cli
                     Console.Error.WriteLine("缺少 plan 文件: --check-plan <path>");
                     checkPlanPath = "";
                     break;
+                case CliFlags.PatchPlan when i + 1 < args.Length:
+                    patchPlanPath = args[++i];
+                    break;
+                case CliFlags.PatchPlan:
+                    Console.Error.WriteLine("缺少 plan 文件: --patch-plan <path>");
+                    patchPlanPath = "";
+                    break;
+                case CliFlags.PatchFile when i + 1 < args.Length:
+                    patchFilePath = args[++i];
+                    break;
+                case CliFlags.PatchFile:
+                    Console.Error.WriteLine("缺少补丁描述: --patch-file <patch.json>");
+                    patchFilePath = "";
+                    break;
                 case CliFlags.Reflect when i + 1 < args.Length:
                     reflectPlanPath = args[++i];
                     break;
@@ -436,6 +458,8 @@ public static class Cli
             EpisodeWindow = episodeWindow,
             LoopId = loopId,
             CheckPlanPath = checkPlanPath,
+            PatchPlanPath = patchPlanPath,
+            PatchFilePath = patchFilePath,
             ReflectPlanPath = reflectPlanPath,
             ReadFilePath = readFilePath,
             PickPath = pickPath,
@@ -598,6 +622,8 @@ public static class Cli
         Console.WriteLine("  run-plan <plan.json> 执行结构化扫描plan,逐卡OCR检查锚点并输出JSON结果");
         Console.WriteLine("  --go-on <n>          配run-plan跳过start_steps前n步(0起)，用loop.steps:<n>跳过每轮前n步");
         Console.WriteLine("  --check-plan <path>  纯离线校验plan合法性,返回全部错误与lint警告,不执行");
+        Console.WriteLine("  --patch-plan <path>  配 --patch-file 按补丁改单步,只允许replace/insert/delete,全局段禁改");
+        Console.WriteLine("  --patch-file <文件>  补丁描述{op,section,index,step,min_index,baseline,dry_run}");
         Console.WriteLine("  --reflect <plan.json> 循环监督走位:读小地图报停滞/偏航/到达/丢失,不接管方向,Ctrl+C退出");
         Console.WriteLine("  --supervise-plan <plan.json> 配 --job-dir 后台守护该plan,失败写 needs_help");
         Console.WriteLine("  --max-items <n>      配 --supervise-plan,累计完成条目达到n就收尾退出");

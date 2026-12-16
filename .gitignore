@@ -54,3 +54,4 @@ native/third_party/opencv/
 /dep.md
 nte.side-quest.plan.md
 /screenshots
+tools/audit-refs.ps1

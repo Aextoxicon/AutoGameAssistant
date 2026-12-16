@@ -52,6 +52,16 @@ public static class Bootstrap
             return CheckPlan(options.CheckPlanPath);
         }
 
+        if (options.PatchPlanPath is not null)
+        {
+            if (options.PatchFilePath is null)
+            {
+                Console.Error.WriteLine("--patch-plan 需要 --patch-file <patch.json>");
+                return 64;
+            }
+            return PatchPlan(options.PatchPlanPath, options.PatchFilePath);
+        }
+
         if (options.ReflectPlanPath is not null)
         {
             return RunReflect(options.ReflectPlanPath);
@@ -913,6 +923,74 @@ public static class Bootstrap
         }
         foreach (string e in result.Errors) { Console.Error.WriteLine(e); }
         return 65;
+    }
+
+    // 步骤级补丁落盘闸门:只接受单步replace/insert/delete,越界或挂起点之前(min_index)一律拒绝
+    // baseline=ok要求plan与.ok逐字节一致，验证跑通前不允许偏离已知良好版本
+    private static int PatchPlan(string planPath, string patchPath)
+    {
+        if (!File.Exists(planPath))
+        {
+            Console.Error.WriteLine($"plan 文件不存在: {planPath}");
+            return 66;
+        }
+        if (!File.Exists(patchPath))
+        {
+            Console.Error.WriteLine($"patch 文件不存在: {patchPath}");
+            return 66;
+        }
+        PlanPatch? patch;
+        try
+        {
+            patch = AgaJson.ParsePlanPatch(File.ReadAllText(patchPath));
+        }
+        catch (JsonException e)
+        {
+            Console.Error.WriteLine($"patch JSON 无法解析: {e.Message}");
+            return 64;
+        }
+        if (patch is null)
+        {
+            Console.Error.WriteLine("patch 不能为空");
+            return 64;
+        }
+
+        if (string.Equals(patch.Baseline, "ok", StringComparison.OrdinalIgnoreCase))
+        {
+            string okPath = planPath + ".ok";
+            if (!File.Exists(okPath))
+            {
+                Console.Error.WriteLine($"找不到基线: {okPath}");
+                return 64;
+            }
+            if (!string.Equals(File.ReadAllText(planPath), File.ReadAllText(okPath), StringComparison.Ordinal))
+            {
+                Console.Error.WriteLine("plan 已偏离 .ok 基线，先手动同步 .ok 或改用 baseline=pre");
+                return 65;
+            }
+        }
+
+        PlanPatchResult result = PlanPatcher.Apply(File.ReadAllBytes(planPath), patch);
+        foreach (string warn in result.Warnings) { Console.Error.WriteLine($"lint: {warn}"); }
+        if (!result.Success)
+        {
+            foreach (string e in result.Errors) { Console.Error.WriteLine(e); }
+            return result.Error
+                is PlanPatchError.MinIndexViolation
+                or PlanPatchError.CompileFailed
+                or PlanPatchError.PostCheckFailed
+                ? 65 : 64;
+        }
+
+        if (result.DryRun)
+        {
+            Console.WriteLine($"dry-run {result.OpSummary}，未写入");
+            return 0;
+        }
+
+        File.WriteAllBytes(planPath, result.Patched!);
+        Console.WriteLine($"patch ok {result.OpSummary}");
+        return 0;
     }
 
     // 循环监督走位:只读小地图报状态，不接管方向，Ctrl+C退出

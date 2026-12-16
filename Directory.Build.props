@@ -3,6 +3,8 @@
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <AnalysisLevel>latest</AnalysisLevel>
     <AnalysisMode>Recommended</AnalysisMode>
+    <!--CA1812 在 Recommended 档默认禁用，性能类别单独拉满启用（未实例化内部类型审计用） -->
+    <AnalysisModePerformance>All</AnalysisModePerformance>
     <EnableNETAnalyzers>true</EnableNETAnalyzers>
     <AgaVersion Condition="'$(AgaVersion)' == ''">$([System.DateTime]::UtcNow.ToString('yyMMdd'))</AgaVersion>
     <Version>$(AgaVersion).0.0</Version>
