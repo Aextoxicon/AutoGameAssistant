@@ -12,8 +12,18 @@ public sealed record PlanJobStart(
     string LogPath,
     string LaunchCommand);
 
+// 单轮子进程资源采样快照：CPU为累计处理器时间，内存为峰值工作集，wall为墙钟耗时
+public sealed record ResourceSample(
+    double CpuSeconds,
+    double PeakWorkingSetMb,
+    double WallSeconds,
+    int Samples);
+
 public static class PlanJob
 {
+    // 采样间隔，子进程短命时至少采一次
+    internal static TimeSpan SampleInterval = TimeSpan.FromSeconds(1);
+
     public static PlanJobStart Prepare(string planPath, string? jobRoot = null, int? maxItems = null, string? until = null)
     {
         string fullPlan = Path.GetFullPath(planPath);
@@ -79,15 +89,18 @@ public static class PlanJob
         int lastExitCode = 0;
         bool resumeNext = false;
         string checkpointPath = Path.Combine(fullJobDir, "checkpoint.json");
+        var resourceSamples = new List<ResourceSample>();
         while (!statusFinal)
         {
             rounds++;
             statusRounds = rounds;
-            lastExitCode = RunOnce(executable, fullPlan, checkpointPath, resumeNext, log, out int iterations, out string tail);
+            lastExitCode = RunOnce(executable, fullPlan, checkpointPath, resumeNext, log, out int iterations, out string tail, out ResourceSample sample);
             int exitCode = lastExitCode;
             done += iterations;
             statusDone = done;
             consecutiveFails = exitCode == 0 ? 0 : consecutiveFails + 1;
+            resourceSamples.Add(sample);
+            TryWritePerf(fullJobDir, resourceSamples);
             // 断点续跑:成功清断点从头跑下一轮,失败留断点供下一轮续
             if (exitCode == 0) { TryDelete(checkpointPath); resumeNext = false; }
             else if (exitCode == 69 && File.Exists(checkpointPath)) { resumeNext = true; }
@@ -193,10 +206,11 @@ public static class PlanJob
     }
 
     private static int RunOnce(string executable, string fullPlan, string checkpoint, bool resume,
-        StreamWriter log, out int iterations, out string tail)
+        StreamWriter log, out int iterations, out string tail, out ResourceSample sample)
     {
         iterations = 0;
         tail = "";
+        sample = new ResourceSample(0, 0, 0, 0);
         using var child = new Process();
         child.StartInfo = new ProcessStartInfo
         {
@@ -238,7 +252,37 @@ public static class PlanJob
             currentChild = child;
             child.BeginOutputReadLine();
             child.BeginErrorReadLine();
-            if (!child.WaitForExit((int)ChildTimeout.TotalMilliseconds))
+            var watch = Stopwatch.StartNew();
+            int sampleCount = 0;
+            double cpu = 0;
+            double peakMb = 0;
+            int intervalMs = (int)SampleInterval.TotalMilliseconds;
+            bool timedOut = false;
+            while (!child.WaitForExit(intervalMs))
+            {
+                sampleCount++;
+                try
+                {
+                    double c = child.TotalProcessorTime.TotalSeconds;
+                    double m = child.PeakWorkingSet64 / (1024.0 * 1024.0);
+                    if (c > cpu) { cpu = c; }
+                    if (m > peakMb) { peakMb = m; }
+                }
+                catch (InvalidOperationException) { }
+                if (watch.Elapsed >= ChildTimeout) { timedOut = true; break; }
+            }
+            watch.Stop();
+            // 退出后尝试最后一次采样，拿到结束瞬间的累计CPU与峰值内存
+            try
+            {
+                double c = child.TotalProcessorTime.TotalSeconds;
+                double m = child.PeakWorkingSet64 / (1024.0 * 1024.0);
+                if (c > cpu) { cpu = c; }
+                if (m > peakMb) { peakMb = m; }
+            }
+            catch (InvalidOperationException) { }
+            sample = new ResourceSample(cpu, peakMb, watch.Elapsed.TotalSeconds, Math.Max(1, sampleCount));
+            if (timedOut)
             {
                 try { child.Kill(entireProcessTree: true); }
                 catch (InvalidOperationException) { }
@@ -375,6 +419,51 @@ public static class PlanJob
     }
 
     private static string Quote(string value) => value.Replace("'", "''");
+
+    // 资源落盘失败不应中断job主流程
+    private static void TryWritePerf(string jobDir, IReadOnlyList<ResourceSample> samples)
+    {
+        try { WritePerf(jobDir, samples); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    // 资源采样落盘：把各轮快照累积写入perf.json，原子替换避免读到半截
+    internal static void WritePerf(string jobDir, IReadOnlyList<ResourceSample> samples)
+    {
+        string path = Path.Combine(jobDir, "perf.json");
+        string temp = path + ".tmp";
+        using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write))
+        using (var writer = new Utf8JsonWriter(stream))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("job_id", Path.GetFileName(jobDir));
+            writer.WriteString("updated_at", DateTimeOffset.Now.ToString("O"));
+            writer.WriteNumber("rounds", samples.Count);
+            double totalCpu = 0;
+            double peakMb = 0;
+            double totalWall = 0;
+            writer.WriteStartArray("rounds_samples");
+            foreach (ResourceSample sample in samples)
+            {
+                writer.WriteStartObject();
+                writer.WriteNumber("cpu_seconds", Math.Round(sample.CpuSeconds, 3));
+                writer.WriteNumber("peak_working_set_mb", Math.Round(sample.PeakWorkingSetMb, 1));
+                writer.WriteNumber("wall_seconds", Math.Round(sample.WallSeconds, 1));
+                writer.WriteNumber("samples", sample.Samples);
+                writer.WriteEndObject();
+                totalCpu += sample.CpuSeconds;
+                totalWall += sample.WallSeconds;
+                if (sample.PeakWorkingSetMb > peakMb) { peakMb = sample.PeakWorkingSetMb; }
+            }
+            writer.WriteEndArray();
+            writer.WriteNumber("total_cpu_seconds", Math.Round(totalCpu, 3));
+            writer.WriteNumber("peak_working_set_mb", Math.Round(peakMb, 1));
+            writer.WriteNumber("total_wall_seconds", Math.Round(totalWall, 1));
+            writer.WriteEndObject();
+        }
+        File.Move(temp, path, true);
+    }
 
     private static void WriteStatus(
         string jobDir, string state, string plan, int? exitCode, string? error, string? outputTail,

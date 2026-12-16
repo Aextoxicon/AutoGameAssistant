@@ -189,4 +189,48 @@ public class PlanJobTests
         CliOptions withoutDir = Cli.Parse([CliFlags.SweepJobs]);
         Assert.Equal("", withoutDir.SweepJobsPath);
     }
+
+    [Fact]
+    public void WritePerf_WritesAggregatedResourceSamples()
+    {
+        string jobDir = TestPaths.TempDir("perf-job");
+        Directory.CreateDirectory(jobDir);
+        var samples = new List<ResourceSample>
+        {
+            new(12.3456, 310.37, 125.4, 120),
+            new(3.2004, 425.82, 40.6, 40),
+        };
+
+        PlanJob.WritePerf(jobDir, samples);
+
+        string path = Path.Combine(jobDir, "perf.json");
+        Assert.True(File.Exists(path));
+        using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(path));
+        JsonElement root = doc.RootElement;
+        Assert.Equal(Path.GetFileName(jobDir), root.GetProperty("job_id").GetString());
+        Assert.Equal(2, root.GetProperty("rounds").GetInt32());
+        Assert.Equal(15.546, root.GetProperty("total_cpu_seconds").GetDouble());
+        Assert.Equal(425.8, root.GetProperty("peak_working_set_mb").GetDouble());
+        Assert.Equal(166.0, root.GetProperty("total_wall_seconds").GetDouble());
+        JsonElement rounds = root.GetProperty("rounds_samples");
+        Assert.Equal(2, rounds.GetArrayLength());
+        Assert.Equal(12.346, rounds[0].GetProperty("cpu_seconds").GetDouble());
+        Assert.Equal(120, rounds[0].GetProperty("samples").GetInt32());
+    }
+
+    [Fact]
+    public void WritePerf_EmptySamples_WritesZeroTotals()
+    {
+        string jobDir = TestPaths.TempDir("perf-empty");
+        Directory.CreateDirectory(jobDir);
+
+        PlanJob.WritePerf(jobDir, []);
+
+        using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(jobDir, "perf.json")));
+        JsonElement root = doc.RootElement;
+        Assert.Equal(0, root.GetProperty("rounds").GetInt32());
+        Assert.Equal(0, root.GetProperty("total_cpu_seconds").GetDouble());
+        Assert.Equal(0, root.GetProperty("total_wall_seconds").GetDouble());
+        Assert.Empty(root.GetProperty("rounds_samples").EnumerateArray());
+    }
 }
