@@ -105,4 +105,20 @@ public class PlanJobTests
         Assert.Equal("prepared", payload.RootElement.GetProperty("state").GetString());
         Assert.True(File.Exists(payload.RootElement.GetProperty("status_path").GetString()));
     }
+
+    // 永久性退出码直接 needs_help，不进重试循环（supervisord exitcodes 语义）
+    [Theory]
+    [InlineData(64, true)]
+    [InlineData(65, true)]
+    [InlineData(66, true)]
+    [InlineData(70, true)]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(3, false)]
+    [InlineData(69, false)]
+    public void IsPermanent_ClassifiesExitCodes(int exitCode, bool expected)
+    {
+        Assert.Equal(expected, PlanJob.IsPermanent(exitCode));
+    }
 }

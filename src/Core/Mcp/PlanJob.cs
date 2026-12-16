@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using AutoGameAssistant.Core.Config;
@@ -68,16 +69,21 @@ public static class PlanJob
         }
 
         WriteStatus(fullJobDir, "running", fullPlan, null, null, null, 0, 0);
+        RegisterCtrlHandler(fullJobDir, fullPlan);
 
         using var log = new StreamWriter(Path.Combine(fullJobDir, "output.log"), true) { AutoFlush = true };
         int done = 0;
         int rounds = 0;
         int consecutiveFails = 0;
-        while (true)
+        int lastExitCode = 0;
+        while (!statusFinal)
         {
             rounds++;
-            int exitCode = RunOnce(executable, fullPlan, log, out int iterations, out string tail);
+            statusRounds = rounds;
+            lastExitCode = RunOnce(executable, fullPlan, log, out int iterations, out string tail);
+            int exitCode = lastExitCode;
             done += iterations;
+            statusDone = done;
             consecutiveFails = exitCode == 0 ? 0 : consecutiveFails + 1;
             WriteStatus(fullJobDir, "running", fullPlan, exitCode, null, tail, done, rounds);
 
@@ -96,19 +102,27 @@ public static class PlanJob
                 return exitCode;
             }
 
-            bool finished = (maxItems is not null && done >= maxItems.Value)
+            // 退出码分级（supervisord exitcodes 语义）：永久性失败重试注定失败，立即交还 agent
+            bool permanent = IsPermanent(exitCode);
+            bool finished = permanent
+                || (maxItems is not null && done >= maxItems.Value)
                 || (deadline is not null && DateTime.Now >= deadline.Value)
                 || consecutiveFails >= MaxConsecutiveFails;
             if (finished) { break; }
             Thread.Sleep(exitCode == 0 ? 5_000 : 20_000);
         }
 
+        if (statusFinal)
+        {
+            return 130;
+        }
+
         if (consecutiveFails > 0 && done < (maxItems ?? int.MaxValue))
         {
             string error = Tail(Path.Combine(fullJobDir, "output.log"));
-            WriteStatus(fullJobDir, "needs_help", fullPlan, 69, error, null, done, rounds);
+            WriteStatus(fullJobDir, "needs_help", fullPlan, lastExitCode, error, null, done, rounds);
             Console.Error.WriteLine($"AGA job needs help (consecutive_fails={consecutiveFails}). Read {Path.Combine(fullJobDir, "status.json")}");
-            return 69;
+            return lastExitCode;
         }
 
         WriteStatus(fullJobDir, "succeeded", fullPlan, 0, null, null, done, rounds);
@@ -117,6 +131,58 @@ public static class PlanJob
     }
 
     private const int MaxConsecutiveFails = 5;
+
+    // 永久性退出码：参数/编译/plan文件错误与需要agent介入的挂起，重试注定失败
+    internal static bool IsPermanent(int exitCode) => exitCode is 64 or 65 or 66 or 70;
+
+    // 单轮子进程兜底超时，挂死的子plan杀树记失败
+    internal static TimeSpan ChildTimeout = TimeSpan.FromMinutes(10);
+
+    // 终止态共享字段：ctrl事件handler尽力写terminated后杀子进程树
+    private static volatile Process? currentChild;
+    private static volatile string? statusDir;
+    private static volatile string? statusPlan;
+    private static volatile int statusDone;
+    private static volatile int statusRounds;
+    private static volatile bool statusFinal;
+    private static ConsoleCtrlHandler? ctrlHandler;
+
+    private delegate bool ConsoleCtrlHandler(int ctrlType);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetConsoleCtrlHandler(ConsoleCtrlHandler handler, bool add);
+
+    private const int CtrlCloseEvent = 2;
+
+    private static void RegisterCtrlHandler(string jobDir, string fullPlan)
+    {
+        statusDir = jobDir;
+        statusPlan = fullPlan;
+        ctrlHandler = HandleCtrl;
+        SetConsoleCtrlHandler(ctrlHandler, true);
+    }
+
+    private static bool HandleCtrl(int ctrlType)
+    {
+        statusFinal = true;
+        try
+        {
+            if (statusDir is not null && statusPlan is not null)
+            {
+                WriteStatus(statusDir, "terminated", statusPlan, null,
+                    $"console_event={(ctrlType == CtrlCloseEvent ? "close" : ctrlType.ToString())}", null,
+                    statusDone, statusRounds);
+            }
+        }
+        catch { }
+        try
+        {
+            Process? child = currentChild;
+            if (child is not null && !child.HasExited) { child.Kill(entireProcessTree: true); }
+        }
+        catch { }
+        return false;
+    }
 
     private static int RunOnce(string executable, string fullPlan, StreamWriter log, out int iterations, out string tail)
     {
@@ -153,9 +219,23 @@ public static class PlanJob
         try
         {
             child.Start();
+            currentChild = child;
             child.BeginOutputReadLine();
             child.BeginErrorReadLine();
-            child.WaitForExit();
+            if (!child.WaitForExit((int)ChildTimeout.TotalMilliseconds))
+            {
+                try { child.Kill(entireProcessTree: true); }
+                catch (InvalidOperationException) { }
+                child.WaitForExit();
+                string timeoutText;
+                lock (stdout) { timeoutText = stdout.ToString(); }
+                tail = "child_timeout: " + ChildTimeout;
+                if (timeoutText.Length > 0)
+                {
+                    tail = tail + Environment.NewLine + (timeoutText.Length > 400 ? timeoutText[^400..] : timeoutText);
+                }
+                return 69;
+            }
             string text;
             lock (stdout) { text = stdout.ToString(); }
             tail = text;
@@ -167,6 +247,7 @@ public static class PlanJob
         }
         finally
         {
+            currentChild = null;
             Console.CancelKeyPress -= onCancel;
         }
     }
