@@ -47,7 +47,6 @@ native/third_party/opencv/
 /models/*.exe
 
 /TODO.md
-/line.ps1
 /.idea/
 /dep.md
 /AGA_MAP.md
@@ -55,3 +54,4 @@ native/third_party/opencv/
 nte.side-quest.plan.md
 /screenshots
 tools/audit-refs.ps1
+*.tmp
