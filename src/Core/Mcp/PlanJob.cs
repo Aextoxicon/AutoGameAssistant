@@ -27,6 +27,7 @@ public static class PlanJob
         string root = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AGA", "jobs");
         if (jobRoot is not null) { root = jobRoot; }
+        SweepStaleJobs(root);
         string jobId = $"aga-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}"[..31];
         string jobDir = Path.Combine(root, jobId);
         Directory.CreateDirectory(jobDir);
@@ -284,6 +285,72 @@ public static class PlanJob
         return reader.ReadToEnd().Trim();
     }
 
+    // 孤儿清扫：supervisor被强杀收不到ctrl事件，status永停running；pid已死且updated_at陈旧即判孤儿，补写terminated
+    internal static TimeSpan StaleAfter = TimeSpan.FromMinutes(15);
+
+    // 返回被清扫job的明细行，输出交调用方，避免污染MCP stdio
+    internal static IReadOnlyList<string> SweepStaleJobs(string? jobRoot = null)
+    {
+        string root = jobRoot ?? Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AGA", "jobs");
+        if (!Directory.Exists(root)) { return []; }
+        List<string> swept = [];
+        foreach (string dir in Directory.EnumerateDirectories(root))
+        {
+            string statusPath = Path.Combine(dir, "status.json");
+            if (!File.Exists(statusPath)) { continue; }
+            try
+            {
+                using JsonDocument document = JsonDocument.Parse(File.ReadAllText(statusPath));
+                JsonElement status = document.RootElement;
+                if (status.ValueKind != JsonValueKind.Object
+                    || !status.TryGetProperty("state", out JsonElement state)
+                    || state.ValueKind != JsonValueKind.String
+                    || state.GetString() != "running"
+                    || !status.TryGetProperty("updated_at", out JsonElement updatedEl)
+                    || updatedEl.ValueKind != JsonValueKind.String
+                    || !DateTimeOffset.TryParse(updatedEl.GetString(), out DateTimeOffset updated))
+                {
+                    continue;
+                }
+                bool stale = DateTimeOffset.Now - updated >= StaleAfter;
+                if (!stale) { continue; }
+                bool hasPid = status.TryGetProperty("pid", out JsonElement pidEl)
+                    && pidEl.ValueKind == JsonValueKind.Number;
+                // 旧版status无pid字段，supervisor早已不存在，退化为纯心跳判定
+                bool orphan = !hasPid || !ProcessAlive(pidEl.GetInt32());
+                if (!orphan) { continue; }
+                string pidText = hasPid ? pidEl.GetInt32().ToString() : "unknown";
+                status.TryGetProperty("plan", out JsonElement planEl);
+                status.TryGetProperty("items_done", out JsonElement itemsEl);
+                status.TryGetProperty("rounds", out JsonElement roundsEl);
+                WriteStatus(dir, "terminated",
+                    planEl.ValueKind == JsonValueKind.String ? planEl.GetString() ?? "" : "",
+                    null, "orphaned_supervisor", null,
+                    itemsEl.ValueKind == JsonValueKind.Number ? itemsEl.GetInt32() : 0,
+                    roundsEl.ValueKind == JsonValueKind.Number ? roundsEl.GetInt32() : 0);
+                swept.Add($"{Path.GetFileName(dir)} pid={pidText} last_updated={updated:O}");
+            }
+            catch (Exception e) when (e is IOException or JsonException)
+            {
+            }
+        }
+        return swept;
+    }
+
+    private static bool ProcessAlive(int pid)
+    {
+        try
+        {
+            using Process process = Process.GetProcessById(pid);
+            return !process.HasExited;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
     private static string Quote(string value) => value.Replace("'", "''");
 
     private static void WriteStatus(
@@ -300,6 +367,8 @@ public static class PlanJob
             writer.WriteString("state", state);
             writer.WriteString("plan", plan);
             writer.WriteString("updated_at", DateTimeOffset.Now.ToString("O"));
+            // pid为最后写入者，running态即supervisor进程，供孤儿清扫判活
+            writer.WriteNumber("pid", Environment.ProcessId);
             writer.WriteNumber("items_done", itemsDone);
             writer.WriteNumber("rounds", rounds);
             if (exitCode is not null) { writer.WriteNumber("exit_code", exitCode.Value); }

@@ -80,6 +80,7 @@ AGA 只暴露确定性工具，坐标永不跨 MCP：你只传窗口标题和锚
 ### `aga_job_start`
 - 参数：`plan`（已存在的 plan JSON 路径）。
 - 行为：返回 `job_id`、`status_path` 和 `launch_command`；必须用 DSH 后台工具（`run_in_background=true`）执行 `launch_command` 后结束回合，成功静默，`needs_help` 时由后台任务退出通知。
+- 运维（2026-12-16）：`status.json` 的 `state` 有 `prepared/running/succeeded/needs_help/terminated`，带 `pid` 与 `updated_at`；`running` 是非终态。后台任务被强杀（如 DSH 后台工具超时整树杀）时收不到 Ctrl 事件，status 会永停 `running`——先跑 `aga --sweep-jobs [目录]`（缺省 `%LOCALAPPDATA%\AGA\jobs`）：running 且 pid 已死且 `updated_at` 陈旧超过 15 分钟的 job 会被补写 `terminated`（error=orphaned_supervisor）；活进程与新鲜状态不动。启动新 job 前 `aga_job_start` 会自动顺带清扫一次。想主动关停驻留 supervisor 用 `tools/send-ctrl-break.ps1`（发 CTRL_BREAK，写 terminated 并杀子进程树）。跑 supervisor 的 DSH 后台任务必须显式加长超时（默认 120 秒会被整树杀）。
 
 ### `aga_run_plan`
 - CLI 等价命令：`aga run-plan <plan.json>`，输出同一份 JSON 结果。

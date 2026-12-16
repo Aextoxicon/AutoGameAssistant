@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using AutoGameAssistant.Core;
 using AutoGameAssistant.Core.Mcp;
@@ -120,5 +121,72 @@ public class PlanJobTests
     public void IsPermanent_ClassifiesExitCodes(int exitCode, bool expected)
     {
         Assert.Equal(expected, PlanJob.IsPermanent(exitCode));
+    }
+
+    [Fact]
+    public void Prepare_SweepsOnlyOrphanedRunningJobs()
+    {
+        string root = TestPaths.TempDir("jobs");
+        Directory.CreateDirectory(root);
+        using Process dead = Process.Start(new ProcessStartInfo("cmd.exe", "/c exit 0") { CreateNoWindow = true });
+        dead.WaitForExit();
+        string stale = DateTimeOffset.Now.AddMinutes(-30).ToString("O");
+        string freshTime = DateTimeOffset.Now.ToString("O");
+        string orphanDir = Path.Combine(root, "aga-orphan");
+        string aliveDir = Path.Combine(root, "aga-alive");
+        string freshDir = Path.Combine(root, "aga-fresh");
+        string doneDir = Path.Combine(root, "aga-done");
+        Directory.CreateDirectory(orphanDir);
+        Directory.CreateDirectory(aliveDir);
+        Directory.CreateDirectory(freshDir);
+        Directory.CreateDirectory(doneDir);
+        File.WriteAllText(Path.Combine(orphanDir, "status.json"),
+            $$"""{"job_id":"aga-orphan","state":"running","plan":"p.json","pid":{{dead.Id}},"updated_at":"{{stale}}","items_done":3,"rounds":1}""");
+        File.WriteAllText(Path.Combine(aliveDir, "status.json"),
+            $$"""{"job_id":"aga-alive","state":"running","plan":"p.json","pid":{{Environment.ProcessId}},"updated_at":"{{stale}}","items_done":1,"rounds":1}""");
+        File.WriteAllText(Path.Combine(freshDir, "status.json"),
+            $$"""{"job_id":"aga-fresh","state":"running","plan":"p.json","pid":{{dead.Id}},"updated_at":"{{freshTime}}","items_done":0,"rounds":0}""");
+        File.WriteAllText(Path.Combine(doneDir, "status.json"),
+            $$"""{"job_id":"aga-done","state":"succeeded","plan":"p.json","pid":{{dead.Id}},"updated_at":"{{stale}}","items_done":9,"rounds":2}""");
+        string plan = Path.Combine(root, "plan.json");
+        File.WriteAllText(plan, """{"window":"missing","pages":{"main":{"anchors":["开始"]}},"start_steps":[]}""");
+
+        PlanJob.Prepare(plan, root);
+
+        using JsonDocument orphan = JsonDocument.Parse(File.ReadAllText(Path.Combine(orphanDir, "status.json")));
+        Assert.Equal("terminated", orphan.RootElement.GetProperty("state").GetString());
+        Assert.Equal("orphaned_supervisor", orphan.RootElement.GetProperty("error").GetString());
+        Assert.Equal(3, orphan.RootElement.GetProperty("items_done").GetInt32());
+        using JsonDocument alive = JsonDocument.Parse(File.ReadAllText(Path.Combine(aliveDir, "status.json")));
+        Assert.Equal("running", alive.RootElement.GetProperty("state").GetString());
+        using JsonDocument fresh = JsonDocument.Parse(File.ReadAllText(Path.Combine(freshDir, "status.json")));
+        Assert.Equal("running", fresh.RootElement.GetProperty("state").GetString());
+        using JsonDocument done = JsonDocument.Parse(File.ReadAllText(Path.Combine(doneDir, "status.json")));
+        Assert.Equal("succeeded", done.RootElement.GetProperty("state").GetString());
+    }
+
+    [Fact]
+    public void Sweep_TreatsPidlessLegacyStatusAsOrphan()
+    {
+        string root = TestPaths.TempDir("jobs");
+        string legacy = Path.Combine(root, "aga-legacy");
+        Directory.CreateDirectory(legacy);
+        File.WriteAllText(Path.Combine(legacy, "status.json"),
+            $$"""{"job_id":"aga-legacy","state":"running","plan":"p.json","updated_at":"{{DateTimeOffset.Now.AddMinutes(-30).ToString("O")}}","items_done":0,"rounds":0}""");
+
+        IReadOnlyList<string> swept = PlanJob.SweepStaleJobs(root);
+
+        Assert.Single(swept);
+        using JsonDocument status = JsonDocument.Parse(File.ReadAllText(Path.Combine(legacy, "status.json")));
+        Assert.Equal("terminated", status.RootElement.GetProperty("state").GetString());
+    }
+
+    [Fact]
+    public void Parse_ReadsSweepJobs()
+    {
+        CliOptions withDir = Cli.Parse([CliFlags.SweepJobs, "jobs"]);
+        Assert.Equal("jobs", withDir.SweepJobsPath);
+        CliOptions withoutDir = Cli.Parse([CliFlags.SweepJobs]);
+        Assert.Equal("", withoutDir.SweepJobsPath);
     }
 }

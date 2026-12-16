@@ -32,6 +32,15 @@ public static class Bootstrap
             return McpServer.Run(Console.In, Console.Out);
         }
 
+        if (options.SweepJobsPath is not null)
+        {
+            IReadOnlyList<string> swept = PlanJob.SweepStaleJobs(
+                options.SweepJobsPath.Length > 0 ? options.SweepJobsPath : null);
+            foreach (string line in swept) { Console.WriteLine(line); }
+            Console.WriteLine($"sweep done: {swept.Count} job(s)");
+            return 0;
+        }
+
         if (options.SupervisePlanPath is not null)
         {
             if (string.IsNullOrWhiteSpace(options.JobDir))

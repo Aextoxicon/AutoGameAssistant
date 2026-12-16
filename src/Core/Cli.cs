@@ -101,6 +101,9 @@ public sealed record CliOptions(
     public string? SupervisePlanPath { get; init; }
     public string? JobDir { get; init; }
 
+    // 孤儿job清扫目录，空串=默认job根
+    public string? SweepJobsPath { get; init; }
+
     // 长跑控制:累计完成条目上限与截止时间，二者给定时重复起plan直到满足
     public int? MaxItems { get; init; }
     public string? Until { get; init; }
@@ -149,6 +152,7 @@ public static class CliFlags
     // 跳过前面的步骤从某一步开始，仅run-plan可用
     public const string GoOn = "--go-on";
     public const string SupervisePlan = "--supervise-plan";
+    public const string SweepJobs = "--sweep-jobs";
     public const string JobDir = "--job-dir";
     public const string MaxItems = "--max-items";
     public const string Until = "--until";
@@ -219,6 +223,7 @@ public static class Cli
         string? goOn = null;
         string? supervisePlanPath = null;
         string? jobDir = null;
+        string? sweepJobs = null;
         int? maxItems = null;
         string? until = null;
 
@@ -424,6 +429,12 @@ public static class Cli
                 case CliFlags.JobDir when i + 1 < args.Length:
                     jobDir = args[++i];
                     break;
+                case CliFlags.SweepJobs when i + 1 < args.Length && !args[i + 1].StartsWith("--"):
+                    sweepJobs = args[++i];
+                    break;
+                case CliFlags.SweepJobs:
+                    sweepJobs = "";
+                    break;
                 case CliFlags.MaxItems when i + 1 < args.Length && int.TryParse(args[i + 1], out int parsedItems):
                     maxItems = parsedItems;
                     i++;
@@ -474,6 +485,7 @@ public static class Cli
             RunPlanPath = runPlanPath,
             GoOn = goOn,
             SupervisePlanPath = supervisePlanPath,
+            SweepJobsPath = sweepJobs,
             JobDir = jobDir,
             MaxItems = maxItems,
             Until = until
@@ -626,6 +638,7 @@ public static class Cli
         Console.WriteLine("  --patch-file <文件>  补丁描述{op,section,index,step,min_index,baseline,dry_run}");
         Console.WriteLine("  --reflect <plan.json> 循环监督走位:读小地图报停滞/偏航/到达/丢失,不接管方向,Ctrl+C退出");
         Console.WriteLine("  --supervise-plan <plan.json> 配 --job-dir 后台守护该plan,失败写 needs_help");
+        Console.WriteLine("  --sweep-jobs [目录]  清扫孤儿job:running且pid已死且updated_at陈旧,补写terminated");
         Console.WriteLine("  --max-items <n>      配 --supervise-plan,累计完成条目达到n就收尾退出");
         Console.WriteLine("  --until <时间>       配 --supervise-plan,到该时间收尾退出,ISO或本地时间字符串");
         Console.WriteLine("  --list-windows       列出当前可见窗口标题(hwnd)");
