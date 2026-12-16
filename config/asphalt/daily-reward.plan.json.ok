@@ -1,288 +1,42 @@
-{
+﻿{
   "window": "Asphalt - v",
   "max_consecutive_failures": 3,
   "pages": {
-    "menu": {
-      "anchors": [
-        "免费包"
-      ]
-    },
-    "career": {
-      "anchors": [
-        "进行生涯模式"
-      ]
-    },
-    "daily_events": {
-      "anchors": [
-        "探索赛事"
-      ]
-    },
-    "event_list": {
-      "anchors": [
-        "精选奖励"
-      ],
-      "identity_pct": [
-        0.0,
-        0.25,
-        1.0,
-        0.55
-      ]
-    },
-    "detail": {
-      "anchors": [
-        "单人奖励",
-        "自动领取"
-      ]
-    },
-    "reward": {
-      "anchors": [
-        "你获得了这些奖励",
-        "恭喜"
-      ]
-    }
+    "menu": { "anchors": ["免费包"] },
+    "career": { "anchors": ["进行生涯模式"] },
+    "daily_events": { "anchors": ["探索赛事"] },
+    "event_list": { "anchors": ["精选奖励"], "identity_pct": [0.0, 0.25, 1.0, 0.55] },
+    "detail": { "anchors": ["单人奖励"] },
+    "reward": { "anchors": ["你获得了这些奖励", "恭喜"] }
   },
   "global_keys": [
-    {
-      "anchors": [
-        "下个免费商品包",
-        "下个免费包"
-      ],
-      "key": "Escape",
-      "cooldown_ms": 3000
-    }
+    { "anchors": ["下个免费商品包", "下个免费包"], "key": "Escape", "cooldown_ms": 3000 }
   ],
   "start_steps": [
-    {
-      "action": "click_any",
-      "anchors": [
-        "免费包 准备就绪",
-        "准备就绪"
-      ],
-      "optional": true,
-      "wait_ms": 600,
-      "skip_if_pages": [
-        "reward",
-        "daily_events",
-        "event_list",
-        "career",
-        "detail"
-      ]
-    },
-    {
-      "action": "click_any",
-      "anchors": [
-        "免费"
-      ],
-      "optional": true,
-      "wait_ms": 800,
-      "skip_if_pages": [
-        "menu",
-        "reward",
-        "daily_events",
-        "event_list",
-        "career",
-        "detail"
-      ]
-    },
-    {
-      "action": "click_any",
-      "anchors": [
-        "点击任意位置跳过",
-        "点击屏幕跳过"
-      ],
-      "optional": true,
-      "wait_ms": 500,
-      "skip_if_pages": [
-        "menu",
-        "event_list",
-        "daily_events",
-        "career"
-      ]
-    },
-    {
-      "action": "click_any",
-      "anchors": [
-        "继续",
-        "保续",
-        "深续",
-        "钻失机会"
-      ],
-      "optional": true,
-      "wait_ms": 500,
-      "skip_if_pages": [
-        "menu",
-        "event_list",
-        "daily_events"
-      ]
-    },
-    {
-      "action": "click_any",
-      "anchors": [
-        "继续",
-        "保续",
-        "深续",
-        "继候"
-      ],
-      "optional": true,
-      "wait_ms": 600,
-      "skip_if_pages": [
-        "menu",
-        "event_list",
-        "daily_events"
-      ]
-    },
-      {
-        "action": "click_any",
-        "anchors": [
-          "每日赛事"
-        ],
-      "skip_if_pages": [
-        "daily_events",
-        "event_list"
-      ],
-      "expect_any": [
-        "event_list",
-        "daily_events"
-      ],
-      "timeout_ms": 8000
-    },
-    {
-      "action": "click",
-      "anchor": "探索赛事",
-      "skip_if_page": "event_list",
-      "expect": "event_list",
-      "timeout_ms": 8000
-    }
+    { "action": "click_any", "anchors": ["免费包 准备就绪", "准备就绪"], "optional": true, "wait_ms": 600, "skip_if_pages": ["reward", "daily_events", "event_list", "career"] },
+    { "action": "click_any", "anchors": ["免费"], "optional": true, "wait_ms": 800, "skip_if_pages": ["menu", "reward", "daily_events", "event_list", "career"] },
+    { "action": "click_any", "anchors": ["点击任意位置跳过", "点击屏幕跳过"], "optional": true, "wait_ms": 500, "skip_if_pages": ["menu", "event_list", "daily_events", "career"] },
+    { "action": "click_any", "anchors": ["继续", "保续", "深续", "钻失机会"], "optional": true, "wait_ms": 500, "skip_if_pages": ["menu", "event_list", "daily_events"] },
+    { "action": "click_any", "anchors": ["继续", "保续", "深续", "继候"], "optional": true, "wait_ms": 600, "skip_if_pages": ["menu", "event_list", "daily_events"] },
+    { "action": "press", "key": "Escape", "skip_if_pages": ["menu", "career", "daily_events", "event_list", "detail"], "wait_ms": 900 },
+    { "action": "click_any", "anchors": ["返回"], "optional": true, "wait_ms": 900, "skip_if_pages": ["menu", "career", "daily_events", "event_list", "reward"] },
+    { "action": "click_any", "anchors": ["每日赛事", "每日"], "skip_if_pages": ["daily_events", "event_list"], "expect_any": ["event_list", "daily_events"], "timeout_ms": 8000 },
+    { "action": "click", "anchor": "探索赛事", "skip_if_page": "event_list", "expect": "event_list", "timeout_ms": 8000 },
+    { "action": "press", "key": "Right", "hold_ms": 3000, "wait_ms": 1200 }
   ],
   "loop": {
     "page": "event_list",
-    "max_iterations": 60,
-    "next_key": "Right",
-    "back_key": "Left",
+    "max_iterations": 12,
+    "require_advance_change": false,
     "return_to_start": false,
-    "require_advance_change": true,
     "steps": [
-      {
-        "action": "wait",
-        "wait_ms": 600
-      },
-      {
-        "action": "click_any",
-        "anchors": [
-          "领取"
-        ],
-        "selection": "first",
-        "skip_if_pages": [
-          "detail",
-          "reward",
-          "menu",
-          "career",
-          "daily_events"
-        ],
-        "optional": true,
-        "wait_ms": 600
-      },
-      {
-        "action": "click_any",
-        "anchors": [
-          "自动领取",
-          "领取"
-        ],
-        "skip_if_pages": [
-          "event_list",
-          "reward",
-          "menu",
-          "career",
-          "daily_events"
-        ],
-        "optional": true,
-        "wait_ms": 600
-      },
-      {
-        "action": "click_any",
-        "anchors": [
-          "点击任意位置跳过",
-          "点击屏幕跳过"
-        ],
-        "skip_if_pages": [
-          "event_list",
-          "detail",
-          "menu"
-        ],
-        "optional": true,
-        "wait_ms": 400
-      },
-      {
-        "action": "click_any",
-        "anchors": [
-          "继续",
-          "保续",
-          "深续"
-        ],
-        "skip_if_pages": [
-          "event_list",
-          "detail",
-          "menu"
-        ],
-        "optional": true,
-        "wait_ms": 400
-      },
-      {
-        "action": "click_any",
-        "anchors": [
-          "点击任意位置跳过",
-          "点击屏幕跳过"
-        ],
-        "skip_if_pages": [
-          "event_list",
-          "detail",
-          "menu"
-        ],
-        "optional": true,
-        "wait_ms": 400
-      },
-      {
-        "action": "click_any",
-        "anchors": [
-          "继续",
-          "保续",
-          "深续"
-        ],
-        "skip_if_pages": [
-          "event_list",
-          "detail",
-          "menu"
-        ],
-        "optional": true,
-        "wait_ms": 400
-      },
-      {
-        "action": "click_any",
-        "anchors": [
-          "返回",
-          "返询",
-          "返烟",
-          "返司"
-        ],
-        "skip_if_pages": [
-          "event_list",
-          "menu",
-          "career"
-        ],
-        "optional": true,
-        "wait_ms": 400
-      },
-      {
-        "action": "press",
-        "key": "Escape",
-        "skip_if_pages": [
-          "event_list",
-          "menu",
-          "career"
-        ],
-        "optional": true,
-        "wait_ms": 400
-      }
+      { "action": "wait", "wait_ms": 600 },
+      { "action": "click_any", "anchors": ["领取"], "selection": "first", "optional": true, "wait_ms": 1200, "skip_if_pages": ["menu", "career", "daily_events"] },
+      { "action": "click_any", "anchors": ["自动领取"], "selection": "first", "optional": true, "wait_ms": 900, "skip_if_pages": ["menu", "career", "daily_events"] },
+      { "action": "click_any", "anchors": ["点击任意位置跳过", "点击屏幕跳过"], "optional": true, "wait_ms": 500 },
+      { "action": "click_any", "anchors": ["继续", "保续", "深续"], "optional": true, "wait_ms": 500 },
+      { "action": "click_any", "anchors": ["返回"], "optional": true, "wait_ms": 900, "skip_if_pages": ["event_list", "menu", "career", "daily_events", "reward"] },
+      { "action": "press", "key": "Escape", "skip_if_pages": ["event_list", "menu", "career", "daily_events", "detail"], "wait_ms": 900 }
     ]
   }
 }
