@@ -38,11 +38,16 @@ public sealed class PageActionExecutor
     private AgentRequest? _agentRequest;
     // once=true的call_agent已触发过的标识(path#index)，避免loop内每轮挂起
     private HashSet<string> _agentFired = new(StringComparer.Ordinal);
+    // 断点续跑:写断点位置与恢复参数,step成功后落盘
+    private CheckpointOptions? _checkpoint;
+    private int _checkpointIteration;
+    private string _checkpointPage = "";
 
-    public PageActionResult Run(PageActionPlan plan, string goOnPath = GoOnStart, int goOnIndex = 0)
+    public PageActionResult Run(PageActionPlan plan, string goOnPath = GoOnStart, int goOnIndex = 0,
+        CheckpointOptions? checkpoint = null)
     {
         using GlobalHotkey hotkey = new();
-        PageActionResult result = RunCore(plan, hotkey, goOnPath, goOnIndex);
+        PageActionResult result = RunCore(plan, hotkey, goOnPath, goOnIndex, checkpoint);
         // call_agent走到挂起点时带着现场包覆盖终止状态，运行期仍零模型
         return _agentRequest is null
             ? result
@@ -52,8 +57,12 @@ public sealed class PageActionExecutor
     public const string GoOnStart = "start_steps";
     public const string GoOnLoop = "loop.steps";
 
-    private PageActionResult RunCore(PageActionPlan plan, GlobalHotkey hotkey, string goOnPath, int goOnIndex)
+    private PageActionResult RunCore(PageActionPlan plan, GlobalHotkey hotkey, string goOnPath, int goOnIndex,
+        CheckpointOptions? checkpoint)
     {
+        _checkpoint = checkpoint;
+        _checkpointIteration = 1;
+        _checkpointPage = "";
         _globals = new GlobalClickTracker(plan.GlobalClicks.Count);
         _globalPixels = new GlobalPixelTracker(plan.GlobalPixels.Count);
         _globalKeys = new GlobalKeyTracker(plan.GlobalKeys.Count);
@@ -70,19 +79,42 @@ public sealed class PageActionExecutor
             return Fail(plan.Window, "focus_failed", 0, [], "窗口切不到前台");
         }
 
+        int startAt = goOnPath == GoOnStart ? goOnIndex : 0;
+        int loopStart = 1;
+        int loopStepStart = 0;
+        if (checkpoint?.ResumeSection is { Length: > 0 } resumeSection)
+        {
+            // 落点校验:写断点时的页面与当前OCR不一致就退回从头,避免场景漂移后硬续
+            ObserveOutcome? resumeObs = McpTools.ObserveWindow(plan.Window, null);
+            string? currentPage = resumeObs is null ? null : Recognize(plan, resumeObs.Lines);
+            if (resumeSection == PlanCheckpoint.SectionStart)
+            {
+                startAt = checkpoint.ResumeStepIndex;
+            }
+            else if (currentPage is not null && currentPage == checkpoint.ResumePage)
+            {
+                // start_steps已跑完,跳过;loop从断点轮次与步序续
+                startAt = plan.StartSteps.Count;
+                loopStart = Math.Max(1, checkpoint.ResumeIteration);
+                loopStepStart = checkpoint.ResumeStepIndex;
+            }
+            // 页面不匹配:startAt保持原语义,重跑start_steps重新进页
+        }
+
         var injector = new Win32KeyInjector(emergencyCheck: () => hotkey.Triggered);
         if (hotkey.Registered && Environment.GetEnvironmentVariable("AGA_TURN_TRACE") == "1")
         {
             Console.WriteLine("HOTKEY F12 registered (global)");
         }
         if (!RunSteps(plan, plan.StartSteps, "start_steps", hwnd, injector, out PageStepStatus startStatus, out string error,
-                goOnPath == GoOnStart ? goOnIndex : 0))
+                startAt))
         {
             return Fail(plan.Window, "start_failed", 0, [], error);
         }
         if (startStatus == PageStepStatus.Stop) { return new PageActionResult(true, 0, [], "stopped_by_anchor"); }
         if (plan.Loop is null) { return new PageActionResult(true, 0, [], "completed"); }
 
+        WriteCheckpoint(PlanCheckpoint.SectionLoop, 0);
         List<PageActionItem> items = [];
         HashSet<string> visited = new(StringComparer.Ordinal);
         string first = "";
@@ -90,8 +122,9 @@ public sealed class PageActionExecutor
         bool wrapped = false;
         int newSinceWrap = 0;
         int iterations = 0;
-        for (int i = 1; i <= plan.Loop.MaxIterations; i++)
+        for (int i = loopStart; i <= plan.Loop.MaxIterations; i++)
         {
+            _checkpointIteration = i;
             if (!WaitForPage(plan, hwnd, injector, plan.Loop.Page, out error))
             {
                 return Fail(plan.Window, "page_lost", iterations, items, error);
@@ -104,6 +137,7 @@ public sealed class PageActionExecutor
                 if (obs is null) { return Fail(plan.Window, "capture_failed", iterations, items, CaptureError()); }
             }
             iterations++;
+            _checkpointPage = Recognize(plan, obs.Lines) ?? "";
             string fingerprint = Fingerprint(plan, plan.Loop.Page, obs.Lines, obs.W, obs.H);
             if (first.Length == 0) { first = fingerprint; }
             if (fingerprint == first)
@@ -120,8 +154,9 @@ public sealed class PageActionExecutor
             if (visited.Add(fingerprint))
             {
                 newSinceWrap++;
+                int loopAt = i == loopStart ? loopStepStart : (goOnPath == GoOnLoop ? goOnIndex : 0);
                 if (!RunSteps(plan, plan.Loop.Steps, "loop.steps", hwnd, injector, out PageStepStatus status, out error,
-                        goOnPath == GoOnLoop ? goOnIndex : 0))
+                        loopAt))
                 {
                     items.Add(new PageActionItem(i, fingerprint, "failed"));
                     return Fail(plan.Window, "step_failed", iterations, items, error);
@@ -132,6 +167,7 @@ public sealed class PageActionExecutor
                     return new PageActionResult(true, iterations, items, "stopped_by_anchor");
                 }
                 items.Add(new PageActionItem(i, fingerprint, status == PageStepStatus.SkipIteration ? "skipped" : "completed"));
+                WriteCheckpoint(PlanCheckpoint.SectionLoop, plan.Loop.Steps.Count);
             }
             if (i == plan.Loop.MaxIterations) { break; }
             if (plan.Loop.AdvanceSteps.Count > 0)
@@ -170,6 +206,16 @@ public sealed class PageActionExecutor
         return new PageActionResult(false, iterations, items, code, error);
     }
 
+    // 每步成功后落断点,stepIndex为下一步起点
+    private void WriteCheckpoint(string section, int stepIndex)
+    {
+        if (_checkpoint?.Path is null) { return; }
+        new PlanCheckpoint(
+            _checkpoint.PlanHash ?? "", section, stepIndex, _checkpointIteration,
+            _checkpointPage, DateTimeOffset.Now.ToString("O"))
+            .Save(_checkpoint.Path);
+    }
+
     private static string CaptureError() =>
         WindowObservationService.LastOcrError is { } e ? $"捕获或OCR不可用（OCR: {e}）" : "捕获或OCR不可用";
 
@@ -206,6 +252,7 @@ public sealed class PageActionExecutor
                     i = target - 1;
                 }
                 consecutiveFailures = 0;
+                WriteCheckpoint(path, i + 1);
                 continue;
             }
             if (step.Action == "call_agent")
@@ -214,12 +261,14 @@ public sealed class PageActionExecutor
                 if (step.Once && _agentFired.Contains(fireKey))
                 {
                     consecutiveFailures = 0;
+                    WriteCheckpoint(path, i + 1);
                     continue;
                 }
                 status = BuildAgentRequest(plan, steps, path, i, startAt, step);
                 if (step.Once) { _agentFired.Add(fireKey); }
                 consecutiveFailures = 0;
                 if (status != PageStepStatus.Continue) { return true; }
+                WriteCheckpoint(path, i + 1);
                 continue;
             }
             status = RunStep(plan, step, hwnd, injector, out error);
@@ -241,6 +290,7 @@ public sealed class PageActionExecutor
                 return false;
             }
             consecutiveFailures = 0;
+            WriteCheckpoint(path, i + 1);
             if (status != PageStepStatus.Continue) { return true; }
         }
         return true;

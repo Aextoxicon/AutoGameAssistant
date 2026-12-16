@@ -53,7 +53,7 @@ public static class Bootstrap
 
         if (options.RunPlanPath is not null)
         {
-            return RunPlan(options.RunPlanPath, options.GoOn);
+            return RunPlan(options.RunPlanPath, options.GoOn, options.CheckpointPath, options.ResumeFrom);
         }
 
         if (options.CheckPlanPath is not null)
@@ -821,7 +821,7 @@ public static class Bootstrap
         return (frame.Width, frame.Height, lines);
     }
 
-    private static int RunPlan(string path, string? goOn)
+    private static int RunPlan(string path, string? goOn, string? checkpointPath, string? resumeFrom)
     {
         if (string.IsNullOrWhiteSpace(path))
         {
@@ -848,6 +848,31 @@ public static class Bootstrap
             Console.Error.WriteLine($"读取 plan 失败: {e.Message}");
             return 66;
         }
+
+        // 断点续跑:plan原文hash一致才认旧断点,否则从头跑并覆盖
+        PlanCheckpoint? resume = null;
+        if (!string.IsNullOrWhiteSpace(resumeFrom))
+        {
+            resume = PlanCheckpoint.Load(resumeFrom!);
+            if (resume is null)
+            {
+                Console.Error.WriteLine($"--resume-from 断点无效或不可读: {resumeFrom}，改为从头执行");
+            }
+            else if (resume.PlanHash != PlanCheckpoint.Hash(json))
+            {
+                Console.Error.WriteLine("--resume-from 断点与当前 plan 不匹配(plan已改)，忽略断点从头执行");
+                resume = null;
+            }
+        }
+        CheckpointOptions? checkpoint = checkpointPath is null && resume is null
+            ? null
+            : new CheckpointOptions(
+                Path: checkpointPath,
+                PlanHash: PlanCheckpoint.Hash(json),
+                ResumeSection: resume?.Section,
+                ResumeStepIndex: resume?.StepIndex ?? 0,
+                ResumeIteration: resume?.Iteration ?? 1,
+                ResumePage: resume?.Page ?? "");
 
         bool pageActions;
         try
@@ -885,7 +910,7 @@ public static class Bootstrap
                     return 64;
                 }
             }
-            PageActionResult outcome = new PageActionExecutor().Run(compiled.Plan, goOnPath, goOnIndex);
+            PageActionResult outcome = new PageActionExecutor().Run(compiled.Plan, goOnPath, goOnIndex, checkpoint);
             Console.WriteLine(McpServer.PageActionJson(outcome));
             if (outcome.Stopped == "agent_requested") { return 70; }
             return outcome.Success ? 0 : 69;

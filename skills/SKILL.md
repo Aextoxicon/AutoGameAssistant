@@ -85,6 +85,8 @@ AGA 只暴露确定性工具，坐标永不跨 MCP：你只传窗口标题和锚
 ### `aga_run_plan`
 - CLI 等价命令：`aga run-plan <plan.json>`，输出同一份 JSON 结果。
 - 从中间续跑：`--go-on <n>` 跳过 `start_steps` 前 n 步（0 起），`--go-on loop.steps:<n>` 跳过每轮 `loop.steps` 前 n 步；越界或格式错退出码 64。跳过只影响执行起点，不补前置状态（页面未识别、`capture_label` 的 label 为空、global 冷却未启动），失败信息里的 `start_steps[3]` 下标可直接复用。
+- **断点续跑（2026-12-17）**：`--checkpoint <file>` 让 `run-plan` 每成功一步原子写断点（plan 原文 SHA256 `plan_hash`/`section`/`step_index`（下一步起点）/`iteration`/`page`（当前识别页面）），落在 `step_index` 之前的一步已完成；`--resume-from <file>` 从断点续跑。恢复只认 `plan_hash` 与 plan 原文一致的断点（plan 改过就忽略、从头跑并覆盖），且 `loop.steps` 断点要求恢复瞬间识别页面与断点 `page` 一致，否则退回重跑 `start_steps` 重新进页——防止场景漂移后硬续。断点由 supervisor 自动接线（见下），也可手动：`aga run-plan <plan> --checkpoint <file> --resume-from <file>`。`--go-on` 与断点并存时断点优先。失败 exit 69 保留断点，成功收尾清断点。
+- **supervisor 自动续跑（2026-12-17）**：`aga_job_start`/`--supervise-plan` 每轮子进程固定用 `<jobDir>/checkpoint.json` 写断点；上一轮 exit 69（可重试失败）时下一轮自动带 `--resume-from` 从断点续，不从头重跑；exit 0 清断点从头开新一轮。永久性失败（64/65/66/70）或连续 5 轮失败交还 `needs_help`，断点保留，agent 修好后可用 `run-plan --resume-from <jobDir>/checkpoint.json` 手动续。
 - 游戏窗口若是高完整性级别，普通 `aga_click` 会被 UIPI 拦截。此时**必须走 DSH 插件工具 `aga_run_elevated(plan=...)`**（提权跑 plan，底层用 `bin/aga-runner.exe`），不要用 MCP 的 `run_plan`。观察类工具仍可非提权使用，两者互不干扰。
 - 通用页面动作协议：plan 含 `pages`、`start_steps`、`loop`；动作支持 `click`/`click_any`/`click_at`/`click_if`/`press`/`back`/`wait`/`stop_if`/`skip_iteration_if`，页面用锚点识别，循环按 `identity_pct` 区分列表项。`back` 相当于按 Esc（点"返回"失败时回退），保留为唯一按键语法糖；`next` 是旧按键语法糖（0 个 plan 在用），新 plan 统一用 `press` 写键名，`next` 仅作兼容别名。Asphalt 专用配置放 `config/`，不再放 build 临时目录。
 - `pages`：页面 id → 锚点列表与可选 `identity_pct`；`start_steps` 是进入循环前的动作；`loop` 指定列表页、最大迭代与每项动作。`advance_steps` 非空时替代固定 `next_key`，用于点击箭头等自定义切项动作。

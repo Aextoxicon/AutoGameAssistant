@@ -77,21 +77,27 @@ public static class PlanJob
         int rounds = 0;
         int consecutiveFails = 0;
         int lastExitCode = 0;
+        bool resumeNext = false;
+        string checkpointPath = Path.Combine(fullJobDir, "checkpoint.json");
         while (!statusFinal)
         {
             rounds++;
             statusRounds = rounds;
-            lastExitCode = RunOnce(executable, fullPlan, log, out int iterations, out string tail);
+            lastExitCode = RunOnce(executable, fullPlan, checkpointPath, resumeNext, log, out int iterations, out string tail);
             int exitCode = lastExitCode;
             done += iterations;
             statusDone = done;
             consecutiveFails = exitCode == 0 ? 0 : consecutiveFails + 1;
+            // 断点续跑:成功清断点从头跑下一轮,失败留断点供下一轮续
+            if (exitCode == 0) { TryDelete(checkpointPath); resumeNext = false; }
+            else if (exitCode == 69 && File.Exists(checkpointPath)) { resumeNext = true; }
             WriteStatus(fullJobDir, "running", fullPlan, exitCode, null, tail, done, rounds);
 
             if (!repeat)
             {
                 if (exitCode == 0)
                 {
+                    TryDelete(checkpointPath);
                     WriteStatus(fullJobDir, "succeeded", fullPlan, exitCode, null, null, done, rounds);
                     Console.WriteLine("AGA job succeeded; status file is final. Supervisor stays resident to keep DSH silent.");
                     Thread.Sleep(Timeout.Infinite);
@@ -126,6 +132,7 @@ public static class PlanJob
             return lastExitCode;
         }
 
+        TryDelete(checkpointPath);
         WriteStatus(fullJobDir, "succeeded", fullPlan, 0, null, null, done, rounds);
         Console.WriteLine($"AGA job finished: {done} item(s) in {rounds} round(s).");
         return 0;
@@ -185,7 +192,8 @@ public static class PlanJob
         return false;
     }
 
-    private static int RunOnce(string executable, string fullPlan, StreamWriter log, out int iterations, out string tail)
+    private static int RunOnce(string executable, string fullPlan, string checkpoint, bool resume,
+        StreamWriter log, out int iterations, out string tail)
     {
         iterations = 0;
         tail = "";
@@ -201,6 +209,13 @@ public static class PlanJob
         };
         child.StartInfo.ArgumentList.Add("run-plan");
         child.StartInfo.ArgumentList.Add(fullPlan);
+        child.StartInfo.ArgumentList.Add("--checkpoint");
+        child.StartInfo.ArgumentList.Add(checkpoint);
+        if (resume && File.Exists(checkpoint))
+        {
+            child.StartInfo.ArgumentList.Add("--resume-from");
+            child.StartInfo.ArgumentList.Add(checkpoint);
+        }
         var stdout = new StringBuilder();
         child.OutputDataReceived += (_, e) =>
         {
@@ -349,6 +364,14 @@ public static class PlanJob
         {
             return false;
         }
+    }
+
+    // 断点清理:成功收尾或新循环开始时抹掉旧断点,失败不可删
+    private static void TryDelete(string path)
+    {
+        try { if (File.Exists(path)) { File.Delete(path); } }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     private static string Quote(string value) => value.Replace("'", "''");

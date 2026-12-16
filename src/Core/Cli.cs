@@ -101,6 +101,10 @@ public sealed record CliOptions(
     public string? SupervisePlanPath { get; init; }
     public string? JobDir { get; init; }
 
+    // run-plan断点续跑:写断点到CheckpointPath,从ResumeFrom读取并校验后恢复
+    public string? CheckpointPath { get; init; }
+    public string? ResumeFrom { get; init; }
+
     // 孤儿job清扫目录，空串=默认job根
     public string? SweepJobsPath { get; init; }
 
@@ -154,6 +158,9 @@ public static class CliFlags
     public const string SupervisePlan = "--supervise-plan";
     public const string SweepJobs = "--sweep-jobs";
     public const string JobDir = "--job-dir";
+    // 断点续跑:每步成功后写断点,失败重启后从断点恢复
+    public const string Checkpoint = "--checkpoint";
+    public const string ResumeFrom = "--resume-from";
     public const string MaxItems = "--max-items";
     public const string Until = "--until";
     public const string Init = "--init";
@@ -223,6 +230,8 @@ public static class Cli
         string? goOn = null;
         string? supervisePlanPath = null;
         string? jobDir = null;
+        string? checkpointPath = null;
+        string? resumeFrom = null;
         string? sweepJobs = null;
         int? maxItems = null;
         string? until = null;
@@ -429,6 +438,12 @@ public static class Cli
                 case CliFlags.JobDir when i + 1 < args.Length:
                     jobDir = args[++i];
                     break;
+                case CliFlags.Checkpoint when i + 1 < args.Length:
+                    checkpointPath = args[++i];
+                    break;
+                case CliFlags.ResumeFrom when i + 1 < args.Length:
+                    resumeFrom = args[++i];
+                    break;
                 case CliFlags.SweepJobs when i + 1 < args.Length && !args[i + 1].StartsWith("--"):
                     sweepJobs = args[++i];
                     break;
@@ -487,6 +502,8 @@ public static class Cli
             SupervisePlanPath = supervisePlanPath,
             SweepJobsPath = sweepJobs,
             JobDir = jobDir,
+            CheckpointPath = checkpointPath,
+            ResumeFrom = resumeFrom,
             MaxItems = maxItems,
             Until = until
         };
@@ -637,6 +654,8 @@ public static class Cli
         Console.WriteLine("  --patch-plan <path>  配 --patch-file 按补丁改单步,只允许replace/insert/delete,全局段禁改");
         Console.WriteLine("  --patch-file <文件>  补丁描述{op,section,index,step,min_index,baseline,dry_run}");
         Console.WriteLine("  --reflect <plan.json> 循环监督走位:读小地图报停滞/偏航/到达/丢失,不接管方向,Ctrl+C退出");
+        Console.WriteLine("  --checkpoint <file>      配run-plan每步成功写断点到该文件,失败重启后可续跑");
+        Console.WriteLine("  --resume-from <file>     配run-plan从断点续跑,plan原文hash一致才认旧断点");
         Console.WriteLine("  --supervise-plan <plan.json> 配 --job-dir 后台守护该plan,失败写 needs_help");
         Console.WriteLine("  --sweep-jobs [目录]  清扫孤儿job:running且pid已死且updated_at陈旧,补写terminated");
         Console.WriteLine("  --max-items <n>      配 --supervise-plan,累计完成条目达到n就收尾退出");
