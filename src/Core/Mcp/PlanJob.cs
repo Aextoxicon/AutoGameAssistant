@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using AutoGameAssistant.Contracts;
 using AutoGameAssistant.Core.Config;
 
 namespace AutoGameAssistant.Core.Mcp;
@@ -55,7 +56,8 @@ public static class PlanJob
         return new PlanJobStart(jobId, statusPath, logPath, launch);
     }
 
-    public static int Supervise(string planPath, string jobDir, int? maxItems = null, string? until = null)
+    public static int Supervise(string planPath, string jobDir, int? maxItems = null, string? until = null,
+        bool critic = false, int? criticMaxAttempts = null)
     {
         string fullPlan = Path.GetFullPath(planPath);
         string fullJobDir = Path.GetFullPath(jobDir);
@@ -89,12 +91,15 @@ public static class PlanJob
         int lastExitCode = 0;
         bool resumeNext = false;
         string checkpointPath = Path.Combine(fullJobDir, "checkpoint.json");
+        string criticRequestPath = Path.Combine(fullJobDir, CriticRequest.FileName);
+        int criticMax = criticMaxAttempts is > 0 ? criticMaxAttempts.Value : 3;
         var resourceSamples = new List<ResourceSample>();
         while (!statusFinal)
         {
             rounds++;
             statusRounds = rounds;
-            lastExitCode = RunOnce(executable, fullPlan, checkpointPath, resumeNext, log, out int iterations, out string tail, out ResourceSample sample);
+            lastExitCode = RunOnce(executable, fullPlan, checkpointPath, resumeNext, log, critic
+                ? criticRequestPath : null, out int iterations, out string tail, out ResourceSample sample);
             int exitCode = lastExitCode;
             done += iterations;
             statusDone = done;
@@ -105,6 +110,22 @@ public static class PlanJob
             if (exitCode == 0) { TryDelete(checkpointPath); resumeNext = false; }
             else if (exitCode == 69 && File.Exists(checkpointPath)) { resumeNext = true; }
             WriteStatus(fullJobDir, "running", fullPlan, exitCode, null, tail, done, rounds);
+
+            // critic模式:失败且产出信息隔离现场包则交还agent,不再盲目重试
+            if (critic && exitCode != 0 && File.Exists(criticRequestPath))
+            {
+                int attempts = CountCriticAttempts(fullJobDir);
+                if (attempts >= criticMax)
+                {
+                    WriteStatus(fullJobDir, "needs_help", fullPlan, exitCode,
+                        $"critic 预算耗尽: {attempts}/{criticMax} 轮补丁仍未通过", tail, done, rounds);
+                    Console.Error.WriteLine($"AGA job needs help (critic budget {attempts}/{criticMax}).");
+                    return exitCode;
+                }
+                WriteStatus(fullJobDir, "needs_critic", fullPlan, exitCode, criticRequestPath, tail, done, rounds);
+                Console.Error.WriteLine($"AGA job needs critic (attempt {attempts + 1}/{criticMax}). Read {criticRequestPath}");
+                return exitCode;
+            }
 
             if (!repeat)
             {
@@ -206,7 +227,8 @@ public static class PlanJob
     }
 
     private static int RunOnce(string executable, string fullPlan, string checkpoint, bool resume,
-        StreamWriter log, out int iterations, out string tail, out ResourceSample sample)
+        StreamWriter log, string? criticRequestPath,
+        out int iterations, out string tail, out ResourceSample sample)
     {
         iterations = 0;
         tail = "";
@@ -229,6 +251,11 @@ public static class PlanJob
         {
             child.StartInfo.ArgumentList.Add("--resume-from");
             child.StartInfo.ArgumentList.Add(checkpoint);
+        }
+        if (criticRequestPath is not null)
+        {
+            child.StartInfo.ArgumentList.Add("--critic-request");
+            child.StartInfo.ArgumentList.Add(criticRequestPath);
         }
         var stdout = new StringBuilder();
         child.OutputDataReceived += (_, e) =>
@@ -463,6 +490,18 @@ public static class PlanJob
             writer.WriteEndObject();
         }
         File.Move(temp, path, true);
+    }
+
+    // critic预算计数:审计jsonl一行=一次补丁,历史尝试跨supervisor重启仍可累计
+    internal static int CountCriticAttempts(string jobDir)
+    {
+        try
+        {
+            string path = Path.Combine(jobDir, "critic-audit.jsonl");
+            return File.Exists(path) ? File.ReadLines(path).Count(line => !string.IsNullOrWhiteSpace(line)) : 0;
+        }
+        catch (IOException) { return 0; }
+        catch (UnauthorizedAccessException) { return 0; }
     }
 
     private static void WriteStatus(

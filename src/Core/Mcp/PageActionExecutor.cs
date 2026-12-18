@@ -287,6 +287,9 @@ public sealed class PageActionExecutor
                     continue;
                 }
                 error += " circuit_break";
+                WriteCriticPacket(plan, steps, path, i, startAt, error, 69,
+                    $"步骤 {path}[{i}] {step.Action} 连续失败触发熔断,请诊断失败原因并只输出单步补丁",
+                    page, null, null, null);
                 return false;
             }
             consecutiveFailures = 0;
@@ -294,6 +297,60 @@ public sealed class PageActionExecutor
             if (status != PageStepStatus.Continue) { return true; }
         }
         return true;
+    }
+
+    // 抓一帧带OCR,组装观察结果;抓帧失败也带回snapshot_error,不阻塞
+    private (string? Page, List<AgentOcrLine> Lines, string? Snapshot, string? SnapshotError)
+        CaptureScene(PageActionPlan plan, string? snapshotPath)
+    {
+        ObserveOutcome? obs = McpTools.ObserveWindow(plan.Window, null, snapshotPath);
+        List<AgentOcrLine> lines = [];
+        string? page = null;
+        if (obs is not null)
+        {
+            page = Recognize(plan, obs.Lines);
+            foreach (OcrLine line in obs.Lines)
+            {
+                lines.Add(new AgentOcrLine(line.Text, line.Confidence,
+                    line.Box.X, line.Box.Y, line.Box.Width, line.Box.Height));
+            }
+        }
+        return (page, lines, obs?.Snapshot, obs?.SnapshotError);
+    }
+
+    private static List<string> PriorSteps(IReadOnlyList<PageActionStep> steps, int startAt, int index)
+    {
+        List<string> prior = [];
+        for (int k = startAt; k < index && k < steps.Count; k++)
+        {
+            PageActionStep p = steps[k];
+            prior.Add(string.IsNullOrWhiteSpace(p.Label) ? p.Action : $"{p.Action}#{p.Label}");
+        }
+        return prior;
+    }
+
+    // 步骤失败熔断前写信息隔离现场包给critic,失败不影响主流程
+    private void WriteCriticPacket(
+        PageActionPlan plan,
+        IReadOnlyList<PageActionStep> steps,
+        string path,
+        int index,
+        int startAt,
+        string error,
+        int exitCode,
+        string instruction,
+        string? page = null,
+        List<AgentOcrLine>? lines = null,
+        string? snapshot = null,
+        string? snapshotError = null)
+    {
+        if (_checkpoint?.CriticPath is not { Length: > 0 } criticPath) { return; }
+        page ??= Recognize(plan, McpTools.ObserveWindow(plan.Window, null)?.Lines ?? []);
+        lines ??= CaptureScene(plan, null).Lines;
+        new CriticRequest(
+            1, "", exitCode, error, path, index, _checkpointIteration, page ?? "", lines,
+            snapshot ?? "", snapshotError ?? "", PriorSteps(steps, startAt, index), instruction)
+            .Save(criticPath);
     }
 
     // call_agent:抓一帧带OCR,组装现场包后挂起,抓帧失败也交付带snapshot_error的包,不阻塞
@@ -308,27 +365,14 @@ public sealed class PageActionExecutor
         string snapshotPath = step.IncludeSnapshot
             ? Path.Combine("build", $"call-agent-{path.Replace('.', '-')}-{index}.bmp")
             : null!;
-        ObserveOutcome? obs = McpTools.ObserveWindow(plan.Window, null, snapshotPath);
-        List<AgentOcrLine> lines = [];
-        string? page = null;
-        if (obs is not null)
-        {
-            page = Recognize(plan, obs.Lines);
-            foreach (OcrLine line in obs.Lines)
-            {
-                lines.Add(new AgentOcrLine(line.Text, line.Confidence,
-                    line.Box.X, line.Box.Y, line.Box.Width, line.Box.Height));
-            }
-        }
-        List<string> prior = [];
-        for (int k = startAt; k < index; k++)
-        {
-            PageActionStep p = steps[k];
-            prior.Add(string.IsNullOrWhiteSpace(p.Label) ? p.Action : $"{p.Action}#{p.Label}");
-        }
+        (string? page, List<AgentOcrLine> lines, string? snapshot, string? snapshotError) =
+            CaptureScene(plan, snapshotPath);
         _agentRequest = new AgentRequest(
             step.Reason ?? "", step.Prompt ?? "", path, index, page, lines,
-            obs?.Snapshot, obs?.SnapshotError, prior);
+            snapshot, snapshotError, PriorSteps(steps, startAt, index));
+        WriteCriticPacket(plan, steps, path, index, startAt,
+            step.Reason ?? "call_agent 挂起请求人工判定", 70, step.Prompt ?? "",
+            page, lines, snapshot, snapshotError);
         return PageStepStatus.Stop;
     }
 

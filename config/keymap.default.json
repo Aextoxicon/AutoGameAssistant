@@ -1,0 +1,23 @@
+{
+  "$note": "共享默认键位；各游戏 config 的 coordinate_table.key_map 按需覆盖。键名遵循 KeyNames/McpTools 解析：单字母、Shift/Space/Esc、LButton/RButton/MButton、WheelUp/WheelDown",
+  "key_map": {
+    "move_vec": "WASD",
+    "look": "MouseMove",
+    "attack": "LButton",
+    "dodge": "Shift",
+    "ultimate": "Q",
+    "skill": "E",
+    "jump": "Space",
+    "cancel": "Esc",
+    "quest": "J",
+    "map": "M"
+  },
+  "attack_mode": "tap",
+  "unmapped": ["RButton"],
+  "ambiguities": {
+    "attack": "部分游戏长按左键可自动连击；attack_mode 取 hold 时由各游戏覆盖",
+    "q_e": "一般 Q=大招、E=技能；部分游戏 QE 承担角色切换，按游戏覆盖或改映射",
+    "r_button": "有歧义，按主人决定先留空不映射"
+  },
+  "ui_layer_verbs": ["cancel", "quest", "map"]
+}

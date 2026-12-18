@@ -41,6 +41,10 @@ public sealed record CliOptions(
     string? Template,
     CompilePlanOptions? Compile)
 {
+    // --record observe-only录制：窗口标题与输出目录
+    public string? RecordWindow { get; init; }
+    public int RecordIntervalMs { get; init; } = 33;
+
     // --window让--ticks走窗口而不是合成帧
     public string? EpisodeWindow { get; init; }
 
@@ -105,6 +109,15 @@ public sealed record CliOptions(
     public string? CheckpointPath { get; init; }
     public string? ResumeFrom { get; init; }
 
+    // critic自纠错:失败现场包路径(执行器写),supervisor按需透传给子进程
+    public string? CriticRequestPath { get; init; }
+    // --apply-critic应用单步补丁并重锚断点;--restore-critic回滚到补丁前副本
+    public string? ApplyCriticPlanPath { get; init; }
+    public string? RestoreCriticPlanPath { get; init; }
+    // --critic开启supervisor的needs_critic语义,--critic-max-attempts为预算上限
+    public bool CriticMode { get; init; }
+    public int? CriticMaxAttempts { get; init; }
+
     // 孤儿job清扫目录，空串=默认job根
     public string? SweepJobsPath { get; init; }
 
@@ -136,6 +149,9 @@ public static class CliFlags
     public const string Loops = "--loops";
     public const string Template = "--template";
     public const string Observe = "--observe";
+    // observe-only 录制：抓帧+按键时间戳，纯旁观不发输入
+    public const string Record = "--record";
+    public const string IntervalMs = "--interval-ms";
     public const string Window = "--window";
     public const string Loop = "--loop";
     public const string Pick = "--pick";
@@ -161,6 +177,11 @@ public static class CliFlags
     // 断点续跑:每步成功后写断点,失败重启后从断点恢复
     public const string Checkpoint = "--checkpoint";
     public const string ResumeFrom = "--resume-from";
+    public const string CriticRequest = "--critic-request";
+    public const string ApplyCritic = "--apply-critic";
+    public const string RestoreCritic = "--restore-critic";
+    public const string Critic = "--critic";
+    public const string CriticMaxAttempts = "--critic-max-attempts";
     public const string MaxItems = "--max-items";
     public const string Until = "--until";
     public const string Init = "--init";
@@ -216,6 +237,8 @@ public static class Cli
         string? episodeWindow = null;
         string? loopId = null;
         string? pickPath = null;
+        string? recordWindow = null;
+        int recordIntervalMs = 33;
         string? spatialPath = null;
         string? spatialWindow = null;
         string? pickAt = null;
@@ -232,6 +255,11 @@ public static class Cli
         string? jobDir = null;
         string? checkpointPath = null;
         string? resumeFrom = null;
+        string? criticRequestPath = null;
+        string? applyCriticPlanPath = null;
+        string? restoreCriticPlanPath = null;
+        bool criticMode = false;
+        int? criticMaxAttempts = null;
         string? sweepJobs = null;
         int? maxItems = null;
         string? until = null;
@@ -321,6 +349,13 @@ public static class Cli
                     break;
                 case CliFlags.Observe when i + 1 < args.Length:
                     observeWindow = args[++i];
+                    break;
+                case CliFlags.Record when i + 1 < args.Length:
+                    recordWindow = args[++i];
+                    break;
+                case CliFlags.IntervalMs when i + 1 < args.Length && int.TryParse(args[i + 1], out int intervalParsed):
+                    recordIntervalMs = intervalParsed;
+                    i++;
                     break;
                 case CliFlags.Window when i + 1 < args.Length:
                     episodeWindow = args[++i];
@@ -444,6 +479,23 @@ public static class Cli
                 case CliFlags.ResumeFrom when i + 1 < args.Length:
                     resumeFrom = args[++i];
                     break;
+                case CliFlags.CriticRequest when i + 1 < args.Length:
+                    criticRequestPath = args[++i];
+                    break;
+                case CliFlags.ApplyCritic when i + 1 < args.Length:
+                    applyCriticPlanPath = args[++i];
+                    break;
+                case CliFlags.RestoreCritic when i + 1 < args.Length:
+                    restoreCriticPlanPath = args[++i];
+                    break;
+                case CliFlags.Critic:
+                    criticMode = true;
+                    break;
+                case CliFlags.CriticMaxAttempts when i + 1 < args.Length
+                    && int.TryParse(args[i + 1], out int parsedCritic):
+                    criticMaxAttempts = parsedCritic;
+                    i++;
+                    break;
                 case CliFlags.SweepJobs when i + 1 < args.Length && !args[i + 1].StartsWith("--"):
                     sweepJobs = args[++i];
                     break;
@@ -481,6 +533,8 @@ public static class Cli
 
         return new CliOptions(config, list, check, help, normal, buildDir, trace, Math.Clamp(ticks, 1, 1000), deps, captureWindow, listWindows, readWindow, lang, roi, observeWindow, outPath, snapshot, onlyChanged, initSlug, gameName, force, template, compile)
         {
+            RecordWindow = recordWindow,
+            RecordIntervalMs = Math.Clamp(recordIntervalMs, 0, 1000),
             EpisodeWindow = episodeWindow,
             LoopId = loopId,
             CheckPlanPath = checkPlanPath,
@@ -504,6 +558,11 @@ public static class Cli
             JobDir = jobDir,
             CheckpointPath = checkpointPath,
             ResumeFrom = resumeFrom,
+            CriticRequestPath = criticRequestPath,
+            ApplyCriticPlanPath = applyCriticPlanPath,
+            RestoreCriticPlanPath = restoreCriticPlanPath,
+            CriticMode = criticMode,
+            CriticMaxAttempts = criticMaxAttempts,
             MaxItems = maxItems,
             Until = until
         };
@@ -639,6 +698,8 @@ public static class Cli
         Console.WriteLine("  --lang <tag>         指定OCR语言(如zh-Hans/en-US)，不给则用系统用户语言");
         Console.WriteLine("  --roi <x,y,w,h>     只识别该矩形区域，不给则整帧");
         Console.WriteLine("  --observe <标题>     按IR连续观测窗口，每帧输出一行确定性JSON");
+        Console.WriteLine("  --record <标题>      observe-only录制：抓帧存BMP+记按键时间戳，纯旁观不发输入");
+        Console.WriteLine("  --interval-ms <n>    配合--record的每拍间隔，默认33，0为不限速");
         Console.WriteLine("  --out <文件>         配合--observe把JSONL写到文件，配合--recover-template指定模板输出路径");
         Console.WriteLine("  --snapshot <文件>    配合--read/--observe把首帧存成BMP(标定颜色与图标模板用)");
         Console.WriteLine("  --pick <bmp>         从截图采样一块区域的颜色，输出可粘贴的哨兵配置");
@@ -660,6 +721,11 @@ public static class Cli
         Console.WriteLine("  --sweep-jobs [目录]  清扫孤儿job:running且pid已死且updated_at陈旧,补写terminated");
         Console.WriteLine("  --max-items <n>      配 --supervise-plan,累计完成条目达到n就收尾退出");
         Console.WriteLine("  --until <时间>       配 --supervise-plan,到该时间收尾退出,ISO或本地时间字符串");
+        Console.WriteLine("  --critic-request <file> 配run-plan,步骤失败/挂起写信息隔离现场包到该文件");
+        Console.WriteLine("  --critic             配 --supervise-plan,失败改写 needs_critic 并带现场包路径交给外部agent");
+        Console.WriteLine("  --critic-max-attempts <n> 配 --critic,critic轮次上限(默认3),超限写 needs_help");
+        Console.WriteLine("  --apply-critic <plan>  配 --patch-file 应用critic单步补丁并重锚断点hash");
+        Console.WriteLine("  --restore-critic <plan> 回滚plan到补丁前副本并重锚断点hash");
         Console.WriteLine("  --list-windows       列出当前可见窗口标题(hwnd)");
         Console.WriteLine("  --help               显示本帮助");
         Console.WriteLine();

@@ -1,0 +1,45 @@
+{
+  "$note": "CNN 检测输出与标注格式契约。CNN 发语义信号，不做像素级瞄准；下游二次加工层不动",
+  "model": {
+    "arch": "yolo11n",
+    "inference": "onnx",
+    "runtime_bridge": "native",
+    "classes": ["target_marker", "enemy_telegraph", "enemy_hpbar"]
+  },
+  "output": {
+    "unit": "per_frame_detection_list",
+    "fields": {
+      "class": "string，取 classes 之一",
+      "cx": "number，框中心相对整帧的像素 x",
+      "cy": "number，框中心相对整帧的像素 y",
+      "confidence": "number，0~1",
+      "bbox": "[x0,y0,x1,y1]，整帧像素坐标"
+    },
+    "consumers": {
+      "target_marker": "导航层回填 SpatialReading.TargetX/Y",
+      "enemy_telegraph": "战斗层发 evade 信号（CNN 只管何时闪，方向由 AGA 决定）",
+      "enemy_hpbar": "战斗层定位血条框；血量百分比由框内填充比例测得，不是第二个 CNN"
+    }
+  },
+  "annotation": {
+    "format": "jsonl，每行一帧",
+    "record": {
+      "frame": "frames/NNNNNN.bmp 相对路径",
+      "t_ms": "相对录制起点的毫秒，与 input.jsonl 对齐",
+      "detections": "output 定义的检测列表"
+    },
+    "bootstrap": {
+      "target_marker": "现有 HSV 空间层自动打标后人工纠正",
+      "enemy_hpbar": "颜色规则自动打标后人工纠正",
+      "enemy_telegraph": "按 input.jsonl 的操作时序找候选（预出现帧），人工确认"
+    }
+  },
+  "enemy_telegraph": {
+    "appearance": "敌人出手前头顶横光，左右扩散，红或偏黄",
+    "colors": ["red", "yellow"],
+    "single_class": true,
+    "confusable_with": "enemy_hpbar",
+    "discriminator": "时序：预警突然出现且宽度递增，血条常驻稳定",
+    "temporal": "单帧检测稳定后再叠时序，不上视频模型"
+  }
+}

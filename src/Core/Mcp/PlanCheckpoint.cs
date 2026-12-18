@@ -80,10 +80,12 @@ internal sealed record PlanCheckpoint(
 }
 
 // 执行器的断点参数,path不为空时写断点,resume*不为空时从断点恢复
+// CriticPath不为空时失败/挂起写信息隔离现场包
 public sealed record CheckpointOptions(
     string? Path = null,
     string? PlanHash = null,
     string? ResumeSection = null,
     int ResumeStepIndex = 0,
     int ResumeIteration = 1,
-    string ResumePage = "");
+    string ResumePage = "",
+    string? CriticPath = null);

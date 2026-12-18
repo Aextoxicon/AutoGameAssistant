@@ -4,6 +4,7 @@ using AutoGameAssistant.Core.Exec.Capture;
 using AutoGameAssistant.Core.Exec.Input;
 using AutoGameAssistant.Core.Exec.Ocr;
 using AutoGameAssistant.Core.Exec.Pixel;
+using AutoGameAssistant.Core.Exec.Record;
 using AutoGameAssistant.Core.Exec.Vision;
 using AutoGameAssistant.Core.Mcp;
 using AutoGameAssistant.Core.Model;
@@ -48,12 +49,29 @@ public static class Bootstrap
                 Console.Error.WriteLine("--supervise-plan 需要 --job-dir <path>");
                 return 64;
             }
-            return PlanJob.Supervise(options.SupervisePlanPath, options.JobDir, options.MaxItems, options.Until);
+            return PlanJob.Supervise(options.SupervisePlanPath, options.JobDir, options.MaxItems, options.Until,
+                options.CriticMode, options.CriticMaxAttempts);
+        }
+
+        if (options.ApplyCriticPlanPath is not null)
+        {
+            if (options.PatchFilePath is null)
+            {
+                Console.Error.WriteLine("--apply-critic 需要 --patch-file <patch.json>");
+                return 64;
+            }
+            return ApplyCritic(options.ApplyCriticPlanPath, options.PatchFilePath, options.CheckpointPath);
+        }
+
+        if (options.RestoreCriticPlanPath is not null)
+        {
+            return RestoreCritic(options.RestoreCriticPlanPath, options.CheckpointPath);
         }
 
         if (options.RunPlanPath is not null)
         {
-            return RunPlan(options.RunPlanPath, options.GoOn, options.CheckpointPath, options.ResumeFrom);
+            return RunPlan(options.RunPlanPath, options.GoOn, options.CheckpointPath, options.ResumeFrom,
+                options.CriticRequestPath);
         }
 
         if (options.CheckPlanPath is not null)
@@ -157,6 +175,11 @@ public static class Bootstrap
         if (options.ReadWindow is not null)
         {
             return RunRead(options.ReadWindow, options.Lang, options.Roi, options.SnapshotPath);
+        }
+
+        if (options.RecordWindow is not null)
+        {
+            return RunRecord(options.RecordWindow, options.OutPath, options.Ticks, options.RecordIntervalMs);
         }
 
         if (options.ObserveWindow is not null)
@@ -821,7 +844,8 @@ public static class Bootstrap
         return (frame.Width, frame.Height, lines);
     }
 
-    private static int RunPlan(string path, string? goOn, string? checkpointPath, string? resumeFrom)
+    private static int RunPlan(string path, string? goOn, string? checkpointPath, string? resumeFrom,
+        string? criticRequestPath = null)
     {
         if (string.IsNullOrWhiteSpace(path))
         {
@@ -864,7 +888,7 @@ public static class Bootstrap
                 resume = null;
             }
         }
-        CheckpointOptions? checkpoint = checkpointPath is null && resume is null
+        CheckpointOptions? checkpoint = checkpointPath is null && resume is null && criticRequestPath is null
             ? null
             : new CheckpointOptions(
                 Path: checkpointPath,
@@ -872,7 +896,8 @@ public static class Bootstrap
                 ResumeSection: resume?.Section,
                 ResumeStepIndex: resume?.StepIndex ?? 0,
                 ResumeIteration: resume?.Iteration ?? 1,
-                ResumePage: resume?.Page ?? "");
+                ResumePage: resume?.Page ?? "",
+                CriticPath: criticRequestPath);
 
         bool pageActions;
         try
@@ -1025,6 +1050,166 @@ public static class Bootstrap
         File.WriteAllBytes(planPath, result.Patched!);
         Console.WriteLine($"patch ok {result.OpSummary}");
         return 0;
+    }
+
+    // critic单步补丁闸门:baseline门禁+编译+min_index+postcheck全走PlanPatcher,通过后重锚断点
+    private static int ApplyCritic(string planPath, string patchPath, string? checkpointPath)
+    {
+        if (!File.Exists(planPath))
+        {
+            Console.Error.WriteLine($"plan 文件不存在: {planPath}");
+            return 66;
+        }
+        if (!File.Exists(patchPath))
+        {
+            Console.Error.WriteLine($"patch 文件不存在: {patchPath}");
+            return 66;
+        }
+        string patchText;
+        try
+        {
+            // 剔除审计字段后再交给PlanPatch(契约禁止未映射字段)
+            using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(patchPath));
+            using var buffer = new MemoryStream();
+            using (var writer = new Utf8JsonWriter(buffer))
+            {
+                writer.WriteStartObject();
+                foreach (JsonProperty prop in doc.RootElement.EnumerateObject())
+                {
+                    if (prop.Name is "diagnosis" or "failure_example") { continue; }
+                    writer.WritePropertyName(prop.Name);
+                    prop.Value.WriteTo(writer);
+                }
+                writer.WriteEndObject();
+            }
+            patchText = Encoding.UTF8.GetString(buffer.ToArray());
+        }
+        catch (JsonException e)
+        {
+            Console.Error.WriteLine($"patch JSON 无法解析: {e.Message}");
+            return 64;
+        }
+        PlanPatch? patch;
+        try
+        {
+            patch = AgaJson.ParsePlanPatch(patchText);
+        }
+        catch (JsonException e)
+        {
+            Console.Error.WriteLine($"patch JSON 无法解析: {e.Message}");
+            return 64;
+        }
+        if (patch is null)
+        {
+            Console.Error.WriteLine("patch 不能为空");
+            return 64;
+        }
+        byte[] original = File.ReadAllBytes(planPath);
+        if (string.Equals(patch.Baseline, "ok", StringComparison.OrdinalIgnoreCase))
+        {
+            string okPath = planPath + ".ok";
+            if (!File.Exists(okPath))
+            {
+                Console.Error.WriteLine($"找不到基线: {okPath}");
+                return 64;
+            }
+            if (!string.Equals(File.ReadAllText(planPath), File.ReadAllText(okPath), StringComparison.Ordinal))
+            {
+                Console.Error.WriteLine("plan 已偏离 .ok 基线,先手动同步 .ok 或改用 baseline=pre");
+                return 65;
+            }
+        }
+        PlanPatchResult result = PlanPatcher.Apply(original, patch);
+        foreach (string warn in result.Warnings) { Console.Error.WriteLine($"lint: {warn}"); }
+        if (!result.Success)
+        {
+            foreach (string e in result.Errors) { Console.Error.WriteLine(e); }
+            return result.Error
+                is PlanPatchError.MinIndexViolation
+                or PlanPatchError.CompileFailed
+                or PlanPatchError.PostCheckFailed
+                ? 65 : 64;
+        }
+        if (result.DryRun)
+        {
+            Console.WriteLine($"dry-run {result.OpSummary},未写入");
+            return 0;
+        }
+
+        // 补丁前副本供回滚:首次写原始plan,后续不再覆盖,始终指向基线
+        string backupPath = planPath + ".critic-bak";
+        if (!File.Exists(backupPath)) { File.WriteAllBytes(backupPath, original); }
+        File.WriteAllBytes(planPath, result.Patched!);
+        if (checkpointPath is not null && File.Exists(checkpointPath))
+        {
+            ReanchorCheckpoint(checkpointPath, planPath);
+        }
+        WriteCriticAudit(checkpointPath, patchPath);
+        Console.WriteLine($"apply-critic ok {result.OpSummary}");
+        return 0;
+    }
+
+    // 回滚到补丁前副本:plan还原后重锚断点hash,使resume仍认得这份plan
+    private static int RestoreCritic(string planPath, string? checkpointPath)
+    {
+        string backupPath = planPath + ".critic-bak";
+        if (!File.Exists(backupPath))
+        {
+            Console.Error.WriteLine($"找不到补丁前副本: {backupPath}");
+            return 66;
+        }
+        byte[] restored = File.ReadAllBytes(backupPath);
+        File.WriteAllBytes(planPath, restored);
+        if (checkpointPath is not null && File.Exists(checkpointPath))
+        {
+            ReanchorCheckpoint(checkpointPath, planPath);
+        }
+        Console.WriteLine($"restore-critic ok {planPath}");
+        return 0;
+    }
+
+    // 断点只改plan_hash以匹配补丁后的plan,step_index/iteration/page保持失败落点
+    // hash口径与RunPlan一致:File.ReadAllText读plan原文,避免BOM差异导致resume误判plan已改
+    private static void ReanchorCheckpoint(string checkpointPath, string planPath)
+    {
+        PlanCheckpoint? cp = PlanCheckpoint.Load(checkpointPath);
+        if (cp is null) { return; }
+        string hash = PlanCheckpoint.Hash(File.ReadAllText(planPath));
+        new PlanCheckpoint(hash, cp.Section, cp.StepIndex, cp.Iteration, cp.Page,
+            DateTimeOffset.Now.ToString("O")).Save(checkpointPath);
+    }
+
+    // 审计行:诊断与失败样本落同目录jsonl,信息只来自critic回执不回灌执行器
+    private static void WriteCriticAudit(string? checkpointPath, string patchPath)
+    {
+        try
+        {
+            string? dir = checkpointPath is null ? null : Path.GetDirectoryName(checkpointPath);
+            if (string.IsNullOrWhiteSpace(dir)) { return; }
+            string text = File.ReadAllText(patchPath);
+            using JsonDocument doc = JsonDocument.Parse(text);
+            JsonElement root = doc.RootElement;
+            static string Field(JsonElement r, string n) =>
+                r.TryGetProperty(n, out JsonElement v) && v.ValueKind == JsonValueKind.String
+                    ? v.GetString() ?? "" : "";
+            using var buffer = new MemoryStream();
+            using (var writer = new Utf8JsonWriter(buffer))
+            {
+                writer.WriteStartObject();
+                writer.WriteString("time", DateTimeOffset.Now.ToString("O"));
+                writer.WriteString("diagnosis", Field(root, "diagnosis"));
+                writer.WriteString("failure_example", Field(root, "failure_example"));
+                writer.WriteEndObject();
+            }
+            using var append = new FileStream(Path.Combine(dir, "critic-audit.jsonl"),
+                FileMode.Append, FileAccess.Write);
+            append.Write(buffer.GetBuffer(), 0, (int)buffer.Length);
+            append.WriteByte((byte)'\n');
+        }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
+        {
+            // 审计落盘失败不影响主流程
+        }
     }
 
     // 循环监督走位:只读小地图报状态，不接管方向，Ctrl+C退出
@@ -1229,6 +1414,35 @@ public static class Bootstrap
         OfflineReadError.OcrFailed => 85,
         _ => 1
     };
+
+    // observe-only 录制：抓帧存盘+按键时间戳，不发任何输入
+    private static int RunRecord(string title, string? outDir, int ticks, int intervalMs)
+    {
+        if (string.IsNullOrWhiteSpace(outDir))
+        {
+            Console.Error.WriteLine("--record 需要 --out <目录>");
+            return 64;
+        }
+
+        IntPtr hwnd = WindowFinder.FindByTitleSubstring(title);
+        if (hwnd == IntPtr.Zero)
+        {
+            Console.Error.WriteLine($"未找到可见窗口(标题含 '{title}')");
+            return 67;
+        }
+
+        using var recorder = new ObserveRecorder(hwnd, outDir!);
+        if (!recorder.Available)
+        {
+            Console.Error.WriteLine("wgc_capture 不可用：wgc_capture.dll 未编译/未放置，或窗口无法捕获");
+            return 68;
+        }
+
+        Console.WriteLine($"录制 {title}  ticks={ticks}  interval={intervalMs}ms  输出={outDir}（纯旁观不发输入）");
+        int saved = recorder.Run(ticks, intervalMs);
+        Console.WriteLine($"完成：存盘 {saved} 帧，输入记录 {outDir}/input.jsonl");
+        return saved > 0 ? 0 : 69;
+    }
 
     // 每帧OCR成元素表，输出一行确定性JSON
     private static int RunObserve(
